@@ -363,6 +363,46 @@
     .draw-btns .hdr-btn { font-size: 16px; padding: 8px 14px; color: var(--text); }
     .draw-btns .hdr-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+    /* ── READ THE SNOW / AVERAGE RATE (2A) ── */
+    .dev-only { display: none !important; }
+    html[data-dev="1"] .dev-only { display: flex !important; }
+    #questionText { display: none; }
+    #app[data-mode="readsnow"] #challengeStory, #app[data-mode="avgrate"] #challengeStory { display: block; }
+    #app[data-mode="readsnow"] #questionText, #app[data-mode="avgrate"] #questionText { display: block; }
+    #app[data-mode="readsnow"] #sideCol, #app[data-mode="avgrate"] #sideCol { display: flex; }
+    #app[data-mode="readsnow"] #chartBox, #app[data-mode="avgrate"] #chartBox { flex: 0 0 auto; width: 52%; }
+    /* The question: the biggest type on screen after the story. */
+    .question-text { flex-shrink: 0; font-size: clamp(1.25rem, 2.05vw, 1.75rem); font-weight: 800; line-height: 1.25; color: var(--text); padding: 0 4px; }
+    .ask-panel { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; overflow: hidden; font-size: 18px; line-height: 1.35; }
+    .ask-panel .hidden { display: none !important; }
+    .ask-input { display: flex; flex-direction: column; gap: 6px; }
+    .ask-input label { font-size: 18px; font-weight: 700; }
+    .ask-input-line { display: flex; align-items: center; gap: 10px; }
+    #askInput { width: 7.5em; font-size: 28px; font-weight: 700; font-family: 'Space Mono', monospace; padding: 6px 10px; border-radius: 9px;
+      border: 2px solid var(--border); background: var(--surface); color: var(--text); }
+    #askInput:focus-visible { outline: 3px solid var(--accent4); outline-offset: 1px; }
+    #askInput:disabled { opacity: 0.75; }
+    .ask-unit { font-size: 20px; font-weight: 600; }
+    .ask-hint { font-size: 16px; color: var(--muted); }
+    .ask-pick { font-size: 18px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
+    .ask-step { font-weight: 700; display: block; }
+    .ask-feedback p { margin-bottom: 4px; }
+    .ask-ok { font-weight: 700; color: var(--accent3); }
+    .ask-bad { font-weight: 700; color: var(--accent2); }
+    .ask-note, .ask-caption { font-size: 16px; color: var(--text); opacity: 0.85; }
+    .ask-detail { font-family: 'Space Mono', monospace; font-size: 16px; background: var(--surface); border-radius: 8px; padding: 6px 10px; }
+    .ask-compare { display: flex; gap: 8px; flex-wrap: wrap; }
+    .ask-compare > div { flex: 1 1 150px; display: flex; flex-direction: column; border: 1px solid var(--border); border-left: 6px solid var(--c); border-radius: 8px; padding: 6px 10px; background: var(--surface); font-size: 16px; }
+    .ask-sentence { font-size: 18px; line-height: 1.5; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; flex-shrink: 0; }
+    .ask-sentence select { font-size: 18px; font-family: 'DM Sans', sans-serif; font-weight: 700; padding: 3px 6px; border-radius: 7px; border: 2px solid var(--accent4); background: var(--surface2); color: var(--text); }
+    .ask-sentence select:focus-visible { outline: 3px solid var(--accent4); outline-offset: 1px; }
+    /* Clickable story pieces: a thick outline marks the pick (not color alone). */
+    .challenge-story.pickable .story-piece { cursor: pointer; border-radius: 6px; padding: 0 3px; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+    .challenge-story.pickable .story-piece:hover { background: var(--surface); }
+    .challenge-story .story-piece:focus-visible { outline: 3px dashed currentColor; outline-offset: 2px; }
+    .challenge-story .story-piece.sel, .challenge-story .story-piece.answer { outline: 4px solid currentColor; outline-offset: 1px; background: var(--surface); }
+    #chart:focus-visible { outline: 3px solid var(--accent4); outline-offset: 2px; border-radius: 6px; }
+
     /* ── STREAK BAR (1A.3, Section 4) ── */
     #streakBar {
       flex-shrink: 0; align-items: center; gap: 18px; padding: 8px 16px; min-height: 76px;
@@ -395,7 +435,7 @@
     .streak-actions { margin-left: auto; display: flex; gap: 8px; align-items: center; }
     .streak-actions .hdr-btn, .streak-actions .play-btn { font-size: 16px; padding: 9px 16px; }
     #resetModeBtn { font-size: 13px; padding: 4px 8px; }
-    #showResultBtn.hidden, #nextItemBtn.hidden, #checkBtn.hidden { display: none; }
+    #showResultBtn.hidden, #nextItemBtn.hidden, #checkBtn.hidden, #showMeBtn.hidden { display: none; }
 
     /* ── VERDICT / DIFFERENCE PANEL (1A.3, Section 3) ── */
     #verdictPanel {
@@ -445,6 +485,9 @@
         <button class="hdr-btn mode-btn" data-mode="match" type="button">Match the Forecast</button>
         <button class="hdr-btn mode-btn" data-mode="story" type="button">Match the Story</button>
         <button class="hdr-btn mode-btn" data-mode="draw" type="button">Draw the Forecast</button>
+        <!-- 2A: hidden until complete and tested (shown with ?dev=1) -->
+        <button class="hdr-btn mode-btn dev-only" data-mode="readsnow" type="button">Read the Snow</button>
+        <button class="hdr-btn mode-btn dev-only" data-mode="avgrate" type="button">Average Rate</button>
       </nav>
       <button class="hdr-btn" id="themeBtn" type="button">🌙 Dark</button>
     </div>
@@ -456,6 +499,7 @@
            area and streak bar (#app[data-mode] decides what shows) -->
       <div id="graphPane">
         <div id="challengeStory" class="story-banner challenge-story" aria-live="polite"></div>
+        <div id="questionText" class="question-text" aria-live="polite"></div>
         <div id="mainRow">
           <div id="controlsCol">
             <div class="toggle-row" id="explorerToggles">
@@ -496,6 +540,7 @@
           <div class="streak-actions">
             <button class="hdr-btn" id="resetModeBtn" type="button" title="Clear this challenge's score, streak, level and medal">↺ reset</button>
             <button class="hdr-btn hidden" id="showResultBtn" type="button">Show result</button>
+            <button class="hdr-btn hidden" id="showMeBtn" type="button">Show me</button>
             <button class="play-btn hidden" id="checkBtn" type="button">Check</button>
             <button class="play-btn hidden" id="nextItemBtn" type="button">Next →</button>
           </div>
@@ -560,6 +605,11 @@
   //   ?streak=N&best=N         (review) show the streak bar / medals at these numbers
   //   ?pin=4,7                 (review) pin these hours on the hoverable graph
   //   ?mode=draw&drawn=2|all|wrong&check=1&reveal=mid|end   (review) Draw the Forecast states
+  //   ?dev=1                   show modes still in development (Read the Snow, Average Rate)
+  //   ?mode=readsnow|avgrate&level=&seed=&q=<type id>&answer=&check=1&reveal=1&pin=h[,h]
+  //        &sentence=deeper|shallower|same,was|wasnot   (review) 2A states: answer = typed
+  //        text, an hour, or a part number (1-5); reveal=1 = "Show me"; sentence fills
+  //        and checks the Average Rate meaning sentence
   const URLP = (function () {
     const q = new URLSearchParams(location.search);
     const num = k => (q.has(k) && q.get(k) !== '' && !isNaN(+q.get(k)) ? +q.get(k) : null);
@@ -575,7 +625,8 @@
       hours: num('hours'), depth: num('depth'), tile: q.get('tile'), birdsSoon: q.get('birds') === 'soon',
       scene: ['night', 'day'].includes(q.get('scene')) ? q.get('scene') : null, flavor: q.get('flavor'),
       pick: q.get('pick'), reveal: q.get('reveal'), quality: q.get('quality'), resetMode: q.get('resetmode'),
-      streak: num('streak'), best: num('best'), drawn: q.get('drawn'), check: q.get('check') === '1', pins: q.get('pin') ? q.get('pin').split(',').map(Number).filter(n => !isNaN(n)) : null };
+      streak: num('streak'), best: num('best'), drawn: q.get('drawn'), check: q.get('check') === '1',
+      dev: q.get('dev') === '1', q: q.get('q'), answer: q.get('answer'), sentence: q.get('sentence'), pins: q.get('pin') ? q.get('pin').split(',').map(Number).filter(n => !isNaN(n)) : null };
   })();
 
   // The model at this visit's scale (default 12 h x 15 in, from snowModel.js).
@@ -587,7 +638,10 @@
 
   if (URLP.reset) SM.resetProgress();
   if (URLP.resetMode && SM.SCORE_MODES.includes(URLP.resetMode)) SM.resetProgress(URLP.resetMode);
-  const CHALLENGES = ['match', 'story', 'draw']; // challenge modes built so far (mode ids from the spec)
+  // Challenge modes built so far (mode ids from the spec). 2A's two modes
+  // open only with ?dev=1 until they're complete and tested.
+  const CHALLENGES = ['match', 'story', 'draw'].concat(URLP.dev ? ['readsnow', 'avgrate'] : []);
+  if (URLP.dev) document.documentElement.dataset.dev = '1';
   if (URLP.theme === 'light' || URLP.theme === 'dark') { try { sessionStorage.setItem('mm_theme', URLP.theme); } catch (e) {} }
   function currentLevel() {
     if (URLP.level >= 1 && URLP.level <= SM.MAX_LEVEL) return URLP.level;
@@ -697,6 +751,7 @@
     if (mode === 'match') { document.getElementById('matchVerdictHost').appendChild(verdictPanel); updateLinkLine(null); newMatchItem(); }
     else if (mode === 'story') { setupStorySide(); newStoryItem(); }
     else if (mode === 'draw') { setupDrawSide(); newDrawItem(); }
+    else if (ASK_MODES.has(mode)) { setupAskSide(); newAskItem(); }
     else {
       scene.overlay = null; scene.type = explorerSceneType;
       speedSelect.value = 'normal'; // Explorer's default speed
@@ -903,7 +958,18 @@
         if (m.ring) { ctx.strokeStyle = m.ring; ctx.lineWidth = 2; ctx.stroke(); }
       }
       for (const p of pins) drawCoordDot(ctx, x.getPixelForValue(p.t), y.getPixelForValue(p.d), ptLabel(p), '#ff4081', 1, 16);
-      if (hoverPt) {
+      // 2A scaffold fade: above the readout level, hover shows the guides
+      // and the hour but not the depth number.
+      const noDepth = chartView.readout === false && ASK_MODES.has(mode);
+      if (hoverPt && noDepth) {
+        const px = x.getPixelForValue(hoverPt.t), py = y.getPixelForValue(hoverPt.d);
+        ctx.strokeStyle = 'rgba(255,215,64,0.75)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, y.bottom); ctx.moveTo(px, py); ctx.lineTo(x.left, py); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = 'bold 16px "Space Mono", monospace';
+        drawAxisChip(ctx, px, y.bottom + 14, SM.formatMixed(hoverPt.t), 'center');
+        drawCoordDot(ctx, px, py, `hour ${SM.formatMixed(hoverPt.t)}`, '#ffd740', 0.75, 18);
+      } else if (hoverPt) {
         const px = x.getPixelForValue(hoverPt.t), py = y.getPixelForValue(hoverPt.d);
         ctx.strokeStyle = 'rgba(255,215,64,0.65)'; ctx.lineWidth = 1.5; ctx.setLineDash([4, 4]);
         ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px, y.bottom); ctx.moveTo(px, py); ctx.lineTo(x.left, py); ctx.stroke();
@@ -917,8 +983,10 @@
     },
   };
 
+  let askDraw = null;
   const chart = new Chart(document.getElementById('chart'), {
-    plugins: [stepLabelPlugin, hoverPlugin],
+    // askDraw (2A) is set further down; the forwarder lets it draw too.
+    plugins: [stepLabelPlugin, hoverPlugin, { id: 'askFwd', afterDatasetsDraw: c => { if (askDraw) askDraw(c); } }],
     type: 'line',
     data: { datasets: [
       // `order`: lower draws on top. Trace (colored) over the ink line,
@@ -946,7 +1014,7 @@
           afterFit(scale) { scale.height = 52; },
           title: { display: true, text: 'Time (hours)', color: chartTextColor, font: { family: 'Space Mono', size: 13, weight: 'bold' } },
           ticks: { color: chartTextColor, font: { family: 'Space Mono', size: 12, weight: 'bold' }, stepSize: 1, autoSkip: false,
-            callback: v => (v % winX(chartWin) === 0 ? v : '') },
+            maxRotation: 0, callback: v => (v % winX(chartWin) === 0 ? v : '') },
           grid: { color: gridColor() },
         },
         y: {
@@ -1889,6 +1957,7 @@
     if (mode === 'match') return currentMatchItem && matchPhase !== 'pick' ? currentMatchItem.correct : null;
     if (mode === 'story') return storyItem && storyPhase !== 'pick' ? storyItem.choices[storyPicked].forecast : null;
     if (mode === 'draw') return drawItem && drawPhase !== 'draw' ? drawItem : null;
+    if (ASK_MODES.has(mode)) return ask ? ask.f : null;
     return null;
   }
   // The story element whose current piece is emphasized during a trace.
@@ -1897,9 +1966,10 @@
     if (mode === 'match') return challengeStory;
     if (mode === 'story' && storyPhase !== 'pick') return storyCardsEl.children[storyPicked].querySelector('.card-text');
     if (mode === 'draw' && drawPhase !== 'draw') return challengeStory;
+    if (ASK_MODES.has(mode)) return challengeStory;
     return null;
   }
-  const linkLineOn = () => mode === 'explorer' || (mode === 'story' && storyPhase !== 'pick') || (mode === 'draw' && drawPhase !== 'draw');
+  const linkLineOn = () => mode === 'explorer' || ASK_MODES.has(mode) || (mode === 'story' && storyPhase !== 'pick') || (mode === 'draw' && drawPhase !== 'draw');
   function seek(t) {
     const f = activeForecast();
     if (!f) return;
@@ -2061,7 +2131,7 @@
   // STORY_FS_FLOOR_K x the base story size, until it takes no more than
   // STORY_MAX_SHARE of the left pane's height.
   const STORY_FS_MAX = 36, STORY_FS_FLOOR_K = 1.15;
-  const STORY_MAX_SHARE = { match: 0.36, draw: 0.3, readsnow: 0.3, avgrate: 0.3 };
+  const STORY_MAX_SHARE = { match: 0.36, draw: 0.3, readsnow: 0.25, avgrate: 0.25 };
   function fitChallengeStory() {
     const share = STORY_MAX_SHARE[mode];
     if (!share || !challengeStory.offsetParent) return;
@@ -2075,6 +2145,8 @@
     }
     challengeStory.style.fontSize = fs + 'px';
     challengeStory.dataset.fs = fs;
+    // 2A: the question is the biggest type after the story.
+    if (ASK_MODES.has(mode)) questionText.style.fontSize = Math.max(20, Math.min(28, fs - 2)) + 'px';
   }
   window.addEventListener('resize', () => requestAnimationFrame(fitChallengeStory));
   // While the dot is mid-story, emphasize the piece it is in.
@@ -2209,6 +2281,7 @@
     if (mode === 'match') return currentMatchItem && matchPhase !== 'pick' ? { kind: 'overlay', f: currentMatchItem.correct } : null;
     if (mode === 'story') return storyItem ? { kind: 'chart', f: storyItem.correct } : null; // the given graph, before and after the pick
     if (mode === 'draw') return drawItem && drawPhase !== 'draw' ? { kind: 'chart', f: drawItem } : null; // the reveal only
+    if (ASK_MODES.has(mode)) return ask ? { kind: 'chart', f: ask.f } : null;
     return null;
   }
   function redrawPins() { chart.update('none'); drawOverlayPins(); }
@@ -2276,6 +2349,7 @@
     if (h != null) hoverAt(h); // a tap hovers; the click that follows pins
   });
   chartCanvas.addEventListener('click', e => {
+    if (ASK_MODES.has(mode)) return; // 2A: clicks select an answer instead (see askSelectHour)
     const tg = hoverTarget();
     if (!tg || tg.kind !== 'chart') return;
     const h = chartHourAt(e);
@@ -2399,6 +2473,9 @@
     nextItemBtn.classList.add('hidden');
     showResultBtn.classList.add('hidden');
     document.getElementById('checkBtn').classList.add('hidden');
+    document.getElementById('showMeBtn').classList.add('hidden');
+    if (typeof askSentence !== 'undefined') { askSentence.classList.add('hidden'); askSentence.innerHTML = ''; askFeedback.innerHTML = ''; }
+    challengeStory.classList.remove('pickable');
   }
 
   function newMatchItem() {
@@ -2533,7 +2610,7 @@
     nextItemBtn.classList.remove('hidden');
   }
   showResultBtn.onclick = () => { clearAutoplay(); stopPlayback(); if (mode === 'match') showVerdict(); else if (mode === 'story') showStoryVerdict(); else if (mode === 'draw') showDrawVerdict(); };
-  nextItemBtn.onclick = () => { if (mode === 'match') newMatchItem(); else if (mode === 'story') newStoryItem(); else if (mode === 'draw') newDrawItem(); };
+  nextItemBtn.onclick = () => { if (mode === 'match') newMatchItem(); else if (mode === 'story') newStoryItem(); else if (mode === 'draw') newDrawItem(); else if (ASK_MODES.has(mode)) newAskItem(); };
 
   // ══════════════════════════════════════════════════════════════
   // MATCH THE STORY (1A.3, Section 6)
@@ -2812,6 +2889,7 @@
   });
 
   checkBtn.onclick = () => {
+    if (ASK_MODES.has(mode)) { askCheck(); return; }
     if (mode !== 'draw' || drawPhase !== 'draw' || drawnPieces() < drawPieceCount()) return;
     drawGrade = SM.gradeDrawing(drawState.points, drawItem);
     drawResult = SM.recordAttempt(drawGrade.correct, 'draw');
@@ -2942,6 +3020,460 @@
     verdictPanel.innerHTML = html;
   }
 
+  // ══════════════════════════════════════════════════════════════
+  // READ THE SNOW and AVERAGE RATE OF CHANGE (2A)
+  // The colored story on top, the question in large type, the graph (in
+  // piece colors) with the answer controls beside it; the scene and
+  // slider play the story freely. One question per round.
+  //   typed answers: Enter or Check. "When" answers: click the graph (the
+  //   pin snaps to a whole hour), then Check. "Which part" answers: click a
+  //   colored story piece or graph segment, then Check.
+  // A wrong first answer resets the streak (recorded right away); retries
+  // never count; after two wrong tries "Show me" reveals the answer.
+  // ══════════════════════════════════════════════════════════════
+  const ASK_MODES = new Set(['readsnow', 'avgrate']);
+  const questionText = document.getElementById('questionText');
+  const showMeBtn = document.getElementById('showMeBtn');
+  const SHOW_ME_AFTER = 2;            // wrong tries before "Show me"
+  // Readout scaffold (Section 2): the depth number on hover/pins shows only
+  // at these levels and below.
+  const READOUT_MAX_LEVEL = { readsnow: 1, avgrate: 2 };
+  let ask = null;
+  let askSeedPending = { readsnow: URLP.seed != null, avgrate: URLP.seed != null };
+  const readRecent = [];
+  let readPreferNew = false;
+  const askPanel = document.createElement('div');
+  askPanel.className = 'ask-panel';
+  askPanel.innerHTML = `
+    <div class="ask-input" id="askInputRow">
+      <label for="askInput" id="askLabel">Your answer</label>
+      <div class="ask-input-line"><input id="askInput" type="text" inputmode="text" autocomplete="off" spellcheck="false"><span class="ask-unit" id="askUnit"></span></div>
+      <div class="ask-hint" id="askHint">Whole number or fraction, like 2/3.</div>
+    </div>
+    <div class="ask-pick" id="askPick" aria-live="polite"></div>
+    <div class="ask-feedback" id="askFeedback" role="status" aria-live="polite"></div>
+    <div class="ask-sentence hidden" id="askSentence"></div>`;
+  const askInput = askPanel.querySelector('#askInput');
+  const askFeedback = askPanel.querySelector('#askFeedback');
+  const askPick = askPanel.querySelector('#askPick');
+  const askSentence = askPanel.querySelector('#askSentence');
+  const askInputRow = askPanel.querySelector('#askInputRow');
+  askInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); askCheck(); } });
+  const unitWords = u => ({ inches: 'inches', hours: 'hours', 'inches per hour': 'inches per hour' }[u] || '');
+
+  function setupAskSide() {
+    sideCol.replaceChildren(askPanel);
+    updateLinkLine(null);
+  }
+  const askLevel = () => currentLevel();
+  const fmtF = fr => SM.formatFrac(fr);
+  const colorOf = i => `var(--piece-${(i % SM.MAX_PIECES) + 1})`;
+  const pieceTag = i => `<b style="color:${colorOf(i)}">${esc(SM.pieceName(i).replace(/^the /, ''))}</b>`;
+
+  function newAskItem() {
+    resetChallengeChrome();
+    const m = mode, level = askLevel();
+    const seed = askSeedPending[m] ? URLP.seed : null;
+    askSeedPending[m] = false;
+    let round = null, roundSeed = 0;
+    for (let tries = 0; tries < 20 && !round; tries++) {
+      roundSeed = (seed != null ? seed * 101 + tries : (Date.now() ^ (Math.random() * 1e9) ^ tries)) >>> 0;
+      const rng = SM.makeRng(roundSeed);
+      if (m === 'readsnow') {
+        round = SM.makeReadRound(level, rng, { recent: readRecent, prefer: readPreferNew ? SM.readNewTypes(level) : null, type: URLP.q && SM.READ_POOLS[level].includes(URLP.q) ? URLP.q : null });
+      } else round = SM.makeAvgRound(level, rng, {});
+      if (round && seed == null && SM.wasLastItem(SM.pointsKey(SM.forecastPoints(round.forecast)), m)) round = null;
+    }
+    if (!round) { questionText.textContent = 'Could not build a round — press Next.'; return; }
+    readPreferNew = false;
+    const f = round.forecast;
+    SM.rememberLastItem(SM.pointsKey(SM.forecastPoints(f)), m);
+    const item = m === 'readsnow' ? round.question : round.item;
+    if (m === 'readsnow') readRecent.push(item.type);
+    ask = { mode: m, level, f, item, kind: m === 'readsnow' ? item.kind : 'typed', phase: m === 'avgrate' && item.pinStep ? 'pins' : 'answer',
+      tries: 0, recorded: null, firstTryOk: true, sel: { hour: null, piece: null }, pins: [], revealed: false, numberDone: false };
+    scene.overlay = null;
+    scene.type = URLP.scene || SM.sceneTypeFor(roundSeed);
+    setChartWindow(SM.fitWindow([f]));
+    setOverlayWindow(null);
+    renderStory(challengeStory, f, true);
+    challengeStory.querySelectorAll('.story-piece').forEach(sp => {
+      const k = +sp.dataset.piece;
+      sp.setAttribute('aria-label', `${SM.pieceName(k)}: ${sp.textContent}`);
+      if (ask.kind === 'piece') {
+        sp.setAttribute('role', 'button'); sp.tabIndex = 0;
+        sp.onclick = () => askSelectPiece(k);
+        sp.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); askSelectPiece(k); } };
+      }
+    });
+    challengeStory.classList.toggle('pickable', ask.kind === 'piece');
+    questionText.textContent = item.text;
+    fitChallengeStory();
+    // The graph: the story's line in piece colors, the snow fill follows the slider.
+    Object.assign(chartView, { main: null, trace: f, fill: f, traceAll: true, steps: null, hover: f, markers: [], diffSteps: null, preview: null,
+      readout: level <= READOUT_MAX_LEVEL[m], ask: { sel: ask.sel, annot: [], avg: null } });
+    if (m === 'avgrate') chartView.ask.avg = { a: item.a, b: item.b, da: item.da, db: item.db, show: !item.pinStep, secant: false, steps: false, pins: ask.pins };
+    chartCanvas.tabIndex = ask.kind === 'hour' || ask.kind === 'piece' || ask.phase === 'pins' ? 0 : -1;
+    chartCanvas.setAttribute('aria-label', ask.kind === 'hour' ? 'Graph: click or use the arrow keys to pick an hour' : ask.kind === 'piece' ? 'Graph: click a part of the line, or use the arrow keys' : 'Graph of the snow depth');
+    playbackHour = 0;
+    setPlaybackEnabled(true);
+    setTimeline(SM.forecastTotalHours(f), false);
+    seek(0);
+    renderAskPanel();
+    checkBtn.classList.remove('hidden'); checkBtn.disabled = false;
+    if (ask.kind === 'typed' && ask.phase === 'answer') setTimeout(() => { if (mode === m) askInput.focus({ preventScroll: true }); }, 0);
+  }
+
+  // The side panel for the current phase.
+  function renderAskPanel(feedbackHtml) {
+    const a = ask;
+    if (!a) return;
+    const typed = a.kind === 'typed' && (a.phase === 'answer' || a.numberDone);
+    // Once the number is settled the worked fraction shows it, so the input
+    // row steps aside for the meaning sentence.
+    askInputRow.classList.toggle('hidden', !(a.kind === 'typed') || a.phase === 'pins' || (a.mode === 'avgrate' && a.numberDone));
+    askInput.disabled = a.phase !== 'answer';
+    if (a.phase === 'answer' && !a.numberDone && askInput.dataset.round !== String(a.item.text)) { askInput.value = ''; askInput.dataset.round = a.item.text; }
+    const unit = a.mode === 'avgrate' ? 'inches per hour' : a.item.unit;
+    askPanel.querySelector('#askUnit').textContent = unitWords(unit);
+    askPanel.querySelector('#askLabel').textContent = a.mode === 'avgrate' ? 'Average rate' : a.item.type === 'intervalChange' ? 'Change (use − if it went down)' : a.item.type === 'rateOfPiece' ? 'Rate (use − for melting)' : 'Your answer';
+    askPanel.querySelector('#askHint').classList.toggle('hidden', !(unit === 'inches per hour' || a.level >= 4));
+    let pick = '';
+    if (a.phase === 'pins') {
+      pick = a.pins.length ? `Your pins: hour ${a.pins.slice().sort((x, y) => x - y).join(' and hour ')}.` : '';
+      pick = `<span class="ask-step">Step 1: pin both ends on the graph.</span> ${pick}`;
+    } else if (a.kind === 'hour') pick = a.sel.hour == null ? 'Click the graph to pick an hour.' : `Your answer: <b>hour ${a.sel.hour}</b>`;
+    else if (a.kind === 'piece') pick = a.sel.piece == null ? 'Click a colored part of the story or the graph.' : `Your pick: ${pieceTag(a.sel.piece)}`;
+    askPick.innerHTML = pick;
+    askPick.classList.toggle('hidden', !pick);
+    if (feedbackHtml !== undefined) askFeedback.innerHTML = feedbackHtml;
+    showMeBtn.classList.toggle('hidden', !(a.phase !== 'done' && a.phase !== 'pins' && a.tries >= SHOW_ME_AFTER));
+    checkBtn.classList.toggle('hidden', a.phase === 'done' || a.phase === 'pins');
+    nextItemBtn.classList.toggle('hidden', a.phase !== 'done');
+    redrawPins();
+  }
+
+  // Record the round once: the first Check that settles it.
+  function askRecord(ok) {
+    if (ask.recorded) return ask.recorded;
+    ask.recorded = SM.recordAttempt(ok, ask.mode);
+    if (ask.recorded.leveledUp) readPreferNew = ask.mode === 'readsnow';
+    refreshScoreDisplay();
+    return ask.recorded;
+  }
+  function levelNote(r) {
+    if (!r) return '';
+    let s = '';
+    if (r.earnedNewMedal) s += ` New medal: ${MEDAL_NAMES[r.newMedal]}!`;
+    if (r.leveledUp) s += ` Level up! On to Level ${currentLevel()}.`;
+    return s ? `<p class="ask-note">${esc(s.trim())}</p>` : '';
+  }
+
+  function askSelectPiece(k) {
+    if (!ask || ask.kind !== 'piece' || ask.phase !== 'answer') return;
+    ask.sel.piece = k;
+    challengeStory.querySelectorAll('.story-piece').forEach(sp => { const on = +sp.dataset.piece === k; sp.classList.toggle('sel', on); sp.setAttribute('aria-pressed', String(on)); });
+    renderAskPanel('');
+  }
+  function askSelectHour(h) {
+    if (!ask) return;
+    const T = SM.forecastTotalHours(ask.f);
+    h = SM.snapHour(h, T);
+    if (ask.phase === 'pins') {
+      const i = ask.pins.indexOf(h);
+      if (i >= 0) ask.pins.splice(i, 1);
+      else { if (ask.pins.length >= 2) ask.pins.shift(); ask.pins.push(h); }
+      if (ask.pins.length === 2) {
+        const c = SM.checkPins(ask.item, ask.pins);
+        if (c.ok) { ask.phase = 'answer'; renderAskPanel('<p class="ask-ok">Both ends pinned. Now find the average rate.</p>'); askInput.focus({ preventScroll: true }); return; }
+        renderAskPanel(`<p class="ask-bad">${esc(c.message)}</p>`); return; // a nudge, not scored
+      }
+      renderAskPanel(''); return;
+    }
+    if (ask.kind !== 'hour' || ask.phase !== 'answer') return;
+    ask.sel.hour = h;
+    renderAskPanel('');
+  }
+  // Chart clicks in these modes: select (not pin).
+  chartCanvas.addEventListener('click', e => {
+    if (!ASK_MODES.has(mode) || !ask) return;
+    const h = chartHourAt(e);
+    if (h == null) return;
+    if (ask.kind === 'piece' && ask.phase === 'answer') {
+      const T = SM.forecastTotalHours(ask.f);
+      askSelectPiece(Math.max(0, SM.pieceIndexAt(ask.f, Math.max(0.01, Math.min(T, h)))));
+    } else askSelectHour(h);
+  });
+  chartCanvas.addEventListener('keydown', e => {
+    if (!ASK_MODES.has(mode) || !ask) return;
+    const dir = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+    if (e.key === 'Enter') { e.preventDefault(); if (ask.phase !== 'pins') askCheck(); return; }
+    if (e.key === ' ' && ask.phase === 'pins') { e.preventDefault(); askSelectHour(hoverPt ? hoverPt.t : 0); return; }
+    if (!dir) return;
+    e.preventDefault();
+    if (ask.kind === 'piece' && ask.phase === 'answer') {
+      const n = ask.f.segments.length;
+      askSelectPiece(ask.sel.piece == null ? 0 : (ask.sel.piece + dir + n) % n);
+    } else if (ask.kind === 'hour' && ask.phase === 'answer') {
+      askSelectHour(ask.sel.hour == null ? 0 : ask.sel.hour + dir); hoverAt(ask.sel.hour);
+    } else if (ask.phase === 'pins') {
+      hoverAt((hoverPt ? hoverPt.t : 0) + dir);
+    }
+  });
+
+  // ── Check ──
+  function askCheck() {
+    const a = ask;
+    if (!a || a.phase === 'done' || a.phase === 'pins') return;
+    if (a.mode === 'readsnow') return checkRead();
+    if (a.phase === 'answer') return checkAvgNumber();
+    if (a.phase === 'sentence') return checkSentence();
+  }
+  function checkRead() {
+    const a = ask, q = a.item;
+    let response;
+    if (a.kind === 'typed') response = { text: askInput.value };
+    else if (a.kind === 'hour') { if (a.sel.hour == null) return renderAskPanel('<p class="ask-bad">Click the graph to pick an hour first.</p>'); response = { hour: a.sel.hour }; }
+    else { if (a.sel.piece == null) return renderAskPanel('<p class="ask-bad">Click a part of the story or the graph first.</p>'); response = { piece: a.sel.piece }; }
+    const g = SM.gradeReadAnswer(q, response, a.f);
+    if (g.status === 'invalid') return renderAskPanel(`<p class="ask-bad">${esc(g.message)}</p>`);
+    if (g.status === 'right') {
+      const r = askRecord(a.tries === 0);
+      a.phase = 'done';
+      annotateRead(true);
+      return renderAskPanel(`<p class="ask-ok">✓ Right! ${esc(answerSentence(q))}</p>${levelNote(r)}`);
+    }
+    a.tries++; a.firstTryOk = false;
+    askRecord(false);
+    let html = `<p class="ask-bad">✗ ${esc(g.message)}</p>`;
+    if (g.compare) html += compareHtml(g.compare, q.type);
+    if (g.code === 'fallback') { annotateRead(false); a.phase = 'done'; html = `<p class="ask-bad">✗ Not quite. ${esc(answerSentence(q))}</p>` + (g.compare ? compareHtml(g.compare, q.type) : ''); }
+    if (g.code === 'trapMost' || g.code === 'trapSteep') chartView.ask.annot = [{ type: 'pieces', list: g.compare }];
+    renderAskPanel(html);
+  }
+  // "The orchid part: +6 inches in 6 hours = 1 inch per hour", side by side.
+  function compareHtml(list, type) {
+    const spans = SM.pieceSpans(ask.f);
+    return `<div class="ask-compare">${list.map(i => { const s = spans[i]; const ch = s.d1 - s.d0, hr = s.t1 - s.t0;
+      return `<div style="--c:${colorOf(i)}">${pieceTag(i)}<span>${ch >= 0 ? '+' : '−'}${Math.abs(ch)} in over ${hoursWord(hr)}</span><span>= ${esc(SM.formatRate(ch, hr))} in/hr</span></div>`; }).join('')}</div>`;
+  }
+  const hoursWord = n => (n === 1 ? '1 hour' : `${n} hours`);
+  function answerSentence(q) {
+    const A = q.answer;
+    switch (q.type) {
+      case 'depthAt': return `At hour ${q.data.h} the snow is ${fmtF(A)} inches deep.`;
+      case 'duration': return `${A.n} hours in all.`;
+      case 'intervalChange': return `From ${fmtF(q.data.da)} to ${fmtF(q.data.db)} inches: a change of ${SM.formatFrac(A, true)} inches.`;
+      case 'rateOfPiece': return `${q.data.rise > 0 ? '+' : '−'}${Math.abs(q.data.rise)} inch${Math.abs(q.data.rise) === 1 ? '' : 'es'} every ${hoursWord(q.data.run)} = ${fmtF(A)} inches per hour.`;
+      case 'eventStart': case 'firstReach': case 'sameDepth': return `Hour ${A}.`;
+      default: return `It was ${SM.pieceName(A)}.`;
+    }
+  }
+  // The answer, marked on the graph.
+  function annotateRead() {
+    const q = ask.item, f = ask.f, A = q.answer, an = [];
+    const pt = h => ({ type: 'point', t: h, d: SM.depthAt(f, h), label: true });
+    if (q.type === 'depthAt') an.push(pt(q.data.h));
+    else if (q.kind === 'hour') { an.push(pt(A)); if (q.type === 'sameDepth') an.push(pt(q.data.h), { type: 'level', d: q.data.D }); if (q.type === 'firstReach') an.push({ type: 'level', d: q.data.D }); }
+    else if (q.type === 'intervalChange') an.push(pt(q.data.a), pt(q.data.b), { type: 'change', a: q.data.a, b: q.data.b });
+    else if (q.type === 'duration') an.push({ type: 'pieces', list: q.data.pieces });
+    else an.push({ type: 'pieces', list: [q.kind === 'piece' ? A : q.data.piece] });
+    chartView.ask.annot = an;
+    chartView.readout = true; // the answer is out: show the numbers
+  }
+
+  // ── Average rate: the number ──
+  function checkAvgNumber() {
+    const a = ask, it = a.item;
+    const g = SM.gradeAvgRate(it, askInput.value);
+    if (g.status === 'invalid') return renderAskPanel(`<p class="ask-bad">${esc(g.message)}</p>`);
+    chartView.ask.avg.secant = true; // the dashed steady line, right or wrong
+    if (g.status === 'right') {
+      if (!SM.SENTENCE_COUNTS_FOR_STREAK) askRecord(a.firstTryOk);
+      return toSentence('✓ Right!');
+    }
+    a.tries++; a.firstTryOk = false;
+    askRecord(false);
+    let html = `<p class="ask-bad">✗ ${esc(g.message)}</p>`;
+    if (g.detail) html += `<p class="ask-detail">${esc(g.detail)}</p>`;
+    html += `<p class="ask-caption">The dashed line goes straight from one endpoint to the other.</p>`;
+    renderAskPanel(html);
+  }
+  // Number done (right, or "Show me"): the secant with its rise and run,
+  // the worked fraction, then the meaning sentence.
+  function toSentence(head) {
+    const a = ask, it = a.item;
+    a.numberDone = true; a.phase = 'sentence'; a.tries = 0;
+    Object.assign(chartView.ask.avg, { show: true, secant: true, steps: true });
+    chartView.readout = true;
+    askInput.value = SM.formatFrac(it.ans).replace('−', '-');
+    const rise = it.db - it.da, run = it.b - it.a;
+    const sel = (id, opts) => `<select id="${id}"><option value="">choose…</option>${opts.map(([v, t]) => `<option value="${v}">${t}</option>`).join('')}</select>`;
+    askSentence.innerHTML = `<p>Between hour <b>${it.a}</b> and hour <b>${it.b}</b>, the snow depth changed at an average rate of <b>${esc(fmtF(it.ans))}</b> inches per hour.
+      Overall, the snow was ${sel('sentDir', [['deeper', 'getting deeper'], ['shallower', 'getting shallower'], ['same', 'staying the same depth']])} over that period.
+      The depth ${sel('sentWhole', [['was', 'was'], ['wasnot', 'was not']])} changing at exactly this rate the whole time.</p>`;
+    askSentence.classList.remove('hidden');
+    askSentence.querySelectorAll('select').forEach(s => s.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); askCheck(); } }));
+    renderAskPanel(`<p class="ask-ok">${esc(head)} ${esc(`${rise >= 0 ? '' : '−'}${Math.abs(rise)} / ${run} = ${fmtF(it.ans)} inches per hour.`)}</p>
+      <p class="ask-caption">The dashed line is one steady rate from hour ${it.a} to hour ${it.b}. Its slope is the average rate.</p>`);
+    setTimeout(() => { const s = document.getElementById('sentDir'); if (s && mode === 'avgrate') s.focus({ preventScroll: true }); }, 0);
+  }
+  function checkSentence() {
+    const a = ask, it = a.item;
+    const choice = { direction: document.getElementById('sentDir').value, whole: document.getElementById('sentWhole').value };
+    if (!choice.direction || !choice.whole) return renderAskPanel(keepTop() + `<p class="ask-bad">Choose an answer for both blanks.</p>`);
+    const g = SM.gradeSentence(it, choice);
+    if (g.correct) {
+      const r = askRecord(a.firstTryOk);
+      a.phase = 'done';
+      askSentence.querySelectorAll('select').forEach(s => { s.disabled = true; });
+      return renderAskPanel(keepTop(1) + `<p class="ask-ok">✓ That's what the number means.</p>${g.note ? `<p class="ask-note">${esc(g.note)}</p>` : ''}${levelNote(r)}`);
+    }
+    a.tries++; a.firstTryOk = false;
+    if (SM.SENTENCE_COUNTS_FOR_STREAK) askRecord(false);
+    let html = keepTop() + `<p class="ask-bad">✗ ${esc(g.message)}</p>`;
+    // "Whole time" wrong: each piece's own rate, on the graph in its color.
+    if (!g.wholeOk && g.directionOk && SM.avgWholeTime(it) === 'wasnot') chartView.ask.annot = [{ type: 'rates' }];
+    renderAskPanel(html);
+  }
+  // The first lines (the worked fraction and caption) stay while the sentence is checked.
+  function keepTop(n) { return Array.from(askFeedback.querySelectorAll('.ask-ok, .ask-caption')).slice(0, n || 2).map(x => x.outerHTML).join(''); }
+  function ratesHtml(it) {
+    return `<div class="ask-compare">${it.inside.map(p => `<div style="--c:${colorOf(p.index)}">${pieceTag(p.index)}<span>${esc(SM.formatFrac(p.rate, true))} in/hr for ${hoursWord(p.hours)}</span></div>`).join('')}</div>`;
+  }
+
+  // ── Show me ──
+  function askShowMe() {
+    const a = ask;
+    if (!a || a.phase === 'done') return;
+    askRecord(false);
+    a.revealed = true;
+    if (a.mode === 'readsnow') {
+      a.phase = 'done';
+      annotateRead();
+      if (a.kind === 'piece') askSelectPieceVisual(a.item.answer);
+      return renderAskPanel(`<p class="ask-ok">${esc(answerSentence(a.item))}</p>`);
+    }
+    if (a.phase === 'answer') return toSentence('Here it is:');
+    // the sentence
+    document.getElementById('sentDir').value = SM.avgDirection(a.item);
+    document.getElementById('sentWhole').value = SM.avgWholeTime(a.item);
+    askSentence.querySelectorAll('select').forEach(s => { s.disabled = true; });
+    a.phase = 'done';
+    const g = SM.gradeSentence(a.item, { direction: SM.avgDirection(a.item), whole: SM.avgWholeTime(a.item) });
+    if (SM.avgWholeTime(a.item) === 'wasnot') chartView.ask.annot = [{ type: 'rates' }];
+    renderAskPanel(keepTop(1) + `<p class="ask-ok">Here's the sentence filled in.</p>${g.note ? `<p class="ask-note">${esc(g.note)}</p>` : ''}`);
+  }
+  function askSelectPieceVisual(k) {
+    challengeStory.querySelectorAll('.story-piece').forEach(sp => sp.classList.toggle('answer', +sp.dataset.piece === k));
+  }
+  showMeBtn.onclick = askShowMe;
+
+  // ── Drawing on the graph: selection, answer marks, the interval and secant ──
+  const askPlugin = {
+    id: 'askMarks',
+    afterDatasetsDraw(c) {
+      if (!ASK_MODES.has(mode) || !ask || !chartView.ask) return;
+      const { ctx, scales: { x, y } } = c, A = chartView.ask, f = ask.f, area = c.chartArea;
+      const X = t => x.getPixelForValue(t), Y = d => y.getPixelForValue(d);
+      const ink = chartTextColor, light = getTheme() === 'light';
+      ctx.save();
+      const chip = (px, py, text, align, color) => { ctx.font = 'bold 16px "Space Mono", monospace'; drawAxisChip(ctx, px, py, text, align); };
+      const dot = (t, d, r, fill) => { ctx.beginPath(); ctx.arc(X(t), Y(d), r, 0, Math.PI * 2); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = light ? '#1a1d27' : '#ffffff'; ctx.lineWidth = 2; ctx.stroke(); };
+      // A point's label: above it, or below it near the top edge (kept inside the plot).
+      const labelAt = (px, py, label) => {
+        ctx.font = 'bold 16px "Space Mono", monospace';
+        const w = ctx.measureText(label).width / 2 + 6;
+        const lx = Math.max(area.left + w, Math.min(area.right + 10 - w, px));
+        drawCoordDot(ctx, lx, py - 32 < area.top ? py + 44 : py, label, '#000', 0, 16);
+      };
+      const guides = (t, d, withY) => {
+        ctx.strokeStyle = light ? 'rgba(26,29,39,0.7)' : 'rgba(255,255,255,0.7)'; ctx.lineWidth = 1.5; ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(X(t), Y(d)); ctx.lineTo(X(t), area.bottom); if (withY) { ctx.moveTo(X(t), Y(d)); ctx.lineTo(area.left, Y(d)); } ctx.stroke(); ctx.setLineDash([]);
+      };
+      const pieceStroke = (i, width, color) => {
+        const s = SM.pieceSpans(f)[i]; if (!s) return;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = light ? '#1a1d27' : '#ffffff'; ctx.lineWidth = width + 4;
+        ctx.beginPath(); ctx.moveTo(X(s.t0), Y(s.d0)); ctx.lineTo(X(s.t1), Y(s.d1)); ctx.stroke();
+        ctx.strokeStyle = color || cssVar(`--piece-${(i % SM.MAX_PIECES) + 1}`); ctx.lineWidth = width;
+        ctx.beginPath(); ctx.moveTo(X(s.t0), Y(s.d0)); ctx.lineTo(X(s.t1), Y(s.d1)); ctx.stroke();
+      };
+      // Average rate: the interval, its endpoints, the secant and its steps.
+      const av = A.avg;
+      if (av) {
+        const pins = ask.phase === 'pins' || ask.item.pinStep ? av.pins : [];
+        if (av.show) {
+          ctx.fillStyle = light ? 'rgba(0,119,182,0.10)' : 'rgba(0,229,255,0.08)';
+          ctx.fillRect(X(av.a), area.top, X(av.b) - X(av.a), area.bottom - area.top);
+        }
+        const ends = av.show ? [[av.a, av.da], [av.b, av.db]] : pins.map(h => [h, SM.depthAt(f, h)]);
+        for (const [t, d] of ends) { guides(t, d, false); }
+        if (av.secant && av.show) {
+          ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.setLineDash([10, 7]);
+          ctx.beginPath(); ctx.moveTo(X(av.a), Y(av.da)); ctx.lineTo(X(av.b), Y(av.db)); ctx.stroke(); ctx.setLineDash([]);
+        }
+        const ratesShown = (A.annot || []).some(m => m.type === 'rates');
+        if (av.steps && av.show) {
+          const blue = getTheme() === 'light' ? runBlue : '#6f9bff';
+          ctx.lineWidth = 3; ctx.setLineDash([7, 4]);
+          ctx.strokeStyle = runBlue; ctx.beginPath(); ctx.moveTo(X(av.a), Y(av.da)); ctx.lineTo(X(av.b), Y(av.da)); ctx.stroke();
+          if (av.db !== av.da) { ctx.strokeStyle = riseOrange; ctx.beginPath(); ctx.moveTo(X(av.b), Y(av.da)); ctx.lineTo(X(av.b), Y(av.db)); ctx.stroke(); }
+          ctx.setLineDash([]);
+          const halo = light ? '#ffffff' : '#0f1117';
+          const txt = (s, px, py, align, base, col) => { ctx.font = 'bold 16px "Space Mono", monospace'; ctx.textAlign = align; ctx.textBaseline = base; ctx.lineWidth = 4; ctx.strokeStyle = halo; ctx.strokeText(s, px, py); ctx.fillStyle = col; ctx.fillText(s, px, py); };
+          const run = av.b - av.a, rise = av.db - av.da;
+          if (!ratesShown) {
+          const below = Y(av.da) + 24 < area.bottom - 22;
+          txt(`run = ${run} hours`, (X(av.a) + X(av.b)) / 2, Y(av.da) + (below ? 8 : -8), 'center', below ? 'top' : 'bottom', blue);
+          if (rise) {
+            const right = X(av.b) + 8 + 150 < area.right + 14;
+            txt(`rise = ${rise > 0 ? '' : '−'}${Math.abs(rise)} inch${Math.abs(rise) === 1 ? '' : 'es'}`, X(av.b) + (right ? 8 : -8), (Y(av.da) + Y(av.db)) / 2, right ? 'left' : 'right', 'middle', riseOrange);
+          } else txt('rise = 0 inches', X(av.b) - 8, Y(av.db) - 10, 'right', 'bottom', riseOrange);
+          }
+        }
+        for (const [t, d] of ends) dot(t, d, 7, '#ffd740');
+        ctx.font = 'bold 16px "Space Mono", monospace';
+        for (const [t] of ends) chip(X(t), area.bottom + 14, String(t), 'center');
+        if (chartView.readout || av.steps) for (const [t, d] of ends) labelAt(X(t), Y(d), `(${t}, ${SM.formatMixed(d)})`);
+      }
+      // Answer marks (after a right answer or Show me).
+      for (const m of A.annot || []) {
+        if (m.type === 'pieces') m.list.forEach(i => pieceStroke(i, 7));
+        if (m.type === 'level') { ctx.strokeStyle = light ? 'rgba(26,29,39,0.55)' : 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1.5; ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.moveTo(area.left, Y(m.d)); ctx.lineTo(area.right, Y(m.d)); ctx.stroke(); ctx.setLineDash([]); }
+        if (m.type === 'change') {
+          const da = SM.depthAt(f, m.a), db = SM.depthAt(f, m.b);
+          ctx.strokeStyle = riseOrange; ctx.lineWidth = 3; ctx.setLineDash([7, 4]);
+          ctx.beginPath(); ctx.moveTo(X(m.a), Y(da)); ctx.lineTo(X(m.b), Y(da)); ctx.lineTo(X(m.b), Y(db)); ctx.stroke(); ctx.setLineDash([]);
+        }
+      }
+      // Each piece's own rate inside the interval, in its color (Average Rate).
+      if ((A.annot || []).some(m => m.type === 'rates') && av) {
+        ctx.font = 'bold 16px "Space Mono", monospace'; ctx.textBaseline = 'bottom'; ctx.textAlign = 'center'; ctx.lineJoin = 'round';
+        const halo = light ? '#ffffff' : '#0f1117';
+        for (const p of ask.item.inside) {
+          const s = SM.pieceSpans(f)[p.index], t0 = Math.max(av.a, s.t0), t1 = Math.min(av.b, s.t1), tm = (t0 + t1) / 2;
+          const px = Math.max(area.left + 40, Math.min(area.right - 40, X(tm))), py = Y(SM.depthAt(f, tm)) - 12;
+          const txt = `${SM.formatFrac(p.rate, true)}/hr`;
+          ctx.lineWidth = 5; ctx.strokeStyle = halo; ctx.strokeText(txt, px, py);
+          ctx.fillStyle = cssVar(`--piece-${(p.index % SM.MAX_PIECES) + 1}`); ctx.fillText(txt, px, py);
+        }
+      }
+      for (const m of A.annot || []) if (m.type === 'point') { guides(m.t, m.d, true); dot(m.t, m.d, 7, '#69f0ae'); labelAt(X(m.t), Y(m.d), `(${m.t}, ${SM.formatMixed(m.d)})`); }
+      // The student's selection.
+      if (ask.kind === 'piece' && A.sel.piece != null && ask.phase !== 'done') pieceStroke(A.sel.piece, 8);
+      if (ask.kind === 'hour' && A.sel.hour != null && !(A.annot || []).length) {
+        const t = A.sel.hour, d = SM.depthAt(f, t);
+        guides(t, d, false);
+        dot(t, d, 7, '#ff4081');
+        labelAt(X(t), Y(d), chartView.readout ? `(${t}, ${SM.formatMixed(d)})` : `hour ${t}`);
+        chip(X(t), area.bottom + 14, String(t), 'center');
+      }
+      ctx.restore();
+    },
+  };
+  askDraw = askPlugin.afterDatasetsDraw;
+
   // ── init ──
   applyTheme(getTheme());
   if (URLP.start != null || URLP.segs) {
@@ -3037,7 +3569,28 @@
       else if (URLP.reveal === 'end') seek(total);
     }
   }
-  if (URLP.pins) URLP.pins.forEach(h => togglePinAt(h));
+  // 2A review links (see the list at the top).
+  if (ASK_MODES.has(mode) && ask) {
+    if (URLP.pins) URLP.pins.forEach(h => askSelectHour(h));
+    if (URLP.answer != null) {
+      // Shortcuts for review: right | trap (the "hardest" trap piece) | naive (averaged the rates) | swap (gave the hour)
+      const it = ask.item, A = URLP.answer;
+      if (A === 'right') URLP.answer = ask.mode === 'avgrate' ? SM.formatFrac(it.ans).replace('−', '-') : ask.kind === 'typed' ? SM.formatFrac(it.answer).replace('−', '-') : ask.kind === 'piece' ? String(it.answer + 1) : String(it.answer);
+      if (A === 'trap' && it.data) URLP.answer = String((it.type === 'mostTotal' ? it.data.steepPiece : it.data.mostPiece) + 1);
+      if (A === 'swap' && it.type === 'depthAt') URLP.answer = String(it.data.h);
+      if (A === 'naive' && it.naiveMean) URLP.answer = SM.formatFrac(it.naiveMean).replace('−', '-');
+      if (ask.kind === 'typed') askInput.value = URLP.answer;
+      else if (ask.kind === 'hour') askSelectHour(+URLP.answer);
+      else if (ask.kind === 'piece') askSelectPiece(+URLP.answer - 1);
+    }
+    if (URLP.check) askCheck();
+    if (URLP.reveal === '1') { ask.tries = Math.max(ask.tries, SHOW_ME_AFTER); askShowMe(); }
+    if (URLP.sentence && ask.phase === 'sentence') {
+      const [dv, wv] = URLP.sentence === 'right' ? [SM.avgDirection(ask.item), SM.avgWholeTime(ask.item)] : URLP.sentence.split(',');
+      document.getElementById('sentDir').value = dv || ''; document.getElementById('sentWhole').value = wv || '';
+      if (URLP.check) askCheck();
+    }
+  } else if (URLP.pins) URLP.pins.forEach(h => togglePinAt(h));
   requestAnimationFrame(refreshLinkLine);
 })();
 </script>

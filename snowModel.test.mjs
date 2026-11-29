@@ -666,6 +666,233 @@ for (const { name, model: M } of SCALES) {
   if (d.mine !== 'ink' || d.truth !== 'piece') fail('panel colors: Draw = your drawing ink, the story colored');
 }
 
+// ══════════════════════════════════════════════════════════════
+// 2A checks: parseAnswer, Read the Snow, Average Rate of Change
+// ══════════════════════════════════════════════════════════════
+{
+  const S = SnowModel;
+  // ── parseAnswer table (Section 3) ──
+  const ACCEPT = [
+    ['3', 3, 1], ['-2', -2, 1], ['+4', 4, 1], ['0', 0, 1], ['−2', -2, 1], [' 7 ', 7, 1], ['12', 12, 1],
+    ['3/4', 3, 4], ['6/8', 3, 4], ['3/2', 3, 2], ['-3/2', -3, 2], ['−3/2', -3, 2], ['3 / 4', 3, 4], ['3/ 4', 3, 4], ['+2/3', 2, 3], ['4/2', 2, 1], ['0/5', 0, 1],
+    ['1 1/2', 3, 2], ['-1 1/2', -3, 2], ['−1 1/2', -3, 2], ['2 2/3', 8, 3], ['1 2 / 4', 3, 2],
+    ['.5', 1, 2], ['0.5', 1, 2], ['1.5', 3, 2], ['0.75', 3, 4], ['-0.25', -1, 4], ['-.5', -1, 2], ['2.0', 2, 1], ['3.', 3, 1],
+  ];
+  const REJECT = [
+    ['', 'empty'], ['   ', 'empty'], ['abc', 'letters'], ['3 in', 'letters'], ['3 inches', 'letters'], ['2/3 in/hr', 'letters'], ['x', 'letters'],
+    ['1/0', 'zero'], ['-5/0', 'zero'], ['1/2/3', 'bars'], ['--3', 'signs'], ['+-3', 'signs'], ['3-', 'signs'], ['1 - 2', 'signs'],
+    ['1/', 'shape'], ['/2', 'shape'], ['1 2', 'shape'], ['1..5', 'shape'], ['.', 'shape'], ['1 1/2 3', 'shape'],
+  ];
+  if (ACCEPT.length + REJECT.length < 40) fail('parseAnswer: table needs at least 40 rows');
+  for (const [s, n, d] of ACCEPT) { const p = S.parseAnswer(s); if (!p.ok || p.num !== n || p.den !== d) fail(`parseAnswer("${s}") = ${JSON.stringify(p)}, want ${n}/${d}`); }
+  for (const [s, why] of REJECT) { let p; try { p = S.parseAnswer(s); } catch (e) { fail(`parseAnswer("${s}") threw`); continue; } if (p.ok || p.reason !== why || !p.message) fail(`parseAnswer("${s}") should be rejected as ${why}, got ${JSON.stringify(p)}`); }
+  // Decimals: only if exactly equal; a rounded decimal gets the exact-answer message.
+  const two3 = S.F(2, 3);
+  for (const s of ['0.67', '0.667', '.7', '0.66', '0.333']) {
+    const c = S.checkTyped(s, s === '0.333' ? S.F(1, 3) : two3);
+    if (c.status !== 'invalid' || c.reason !== 'exact') fail(`checkTyped("${s}") vs 2/3 should ask for an exact answer, got ${JSON.stringify(c)}`);
+  }
+  if (S.checkTyped('1.5', S.F(3, 2)).status !== 'right' || S.checkTyped('0.75', S.F(3, 4)).status !== 'right') fail('checkTyped: exact decimals should be right');
+  if (S.checkTyped('0.5', S.F(3, 4)).status !== 'wrong') fail('checkTyped: a wrong exact decimal is just wrong');
+  console.log(`parseAnswer: ${ACCEPT.length} accepted + ${REJECT.length} rejected rows checked.`);
+
+  // Every way of writing an answer is accepted (round trip).
+  const spellings = fr => {
+    const out = [`${fr.n}/${fr.d}`, `${fr.n * 2}/${fr.d * 2}`, S.formatFrac(fr)];
+    if (fr.d > 1 && Math.abs(fr.n) > fr.d) { const w = Math.trunc(Math.abs(fr.n) / fr.d), r = Math.abs(fr.n) % fr.d; out.push(`${fr.n < 0 ? '-' : ''}${w} ${r}/${fr.d}`); }
+    let d = fr.d; while (d % 2 === 0) d /= 2; while (d % 5 === 0) d /= 5;
+    if (d === 1) out.push(String(fr.n / fr.d));
+    return out;
+  };
+  let roundTrips = 0;
+  const roundTrip = fr => { for (const sp of spellings(fr)) { roundTrips++; if (S.checkTyped(sp, fr).status !== 'right') fail(`round trip: "${sp}" not accepted for ${fr.n}/${fr.d}`); } };
+
+  // ── Read the Snow: 5,000 rounds per level ──
+  const READ_TABLE = {};
+  let readRerolls = 0, readRounds = 0, readFailed = 0;
+  for (let level = 1; level <= 4; level++) {
+    const rng = S.makeRng(9000 + level);
+    const recent = [];
+    const counts = {};
+    let trapHard = 0, hardN = 0;
+    for (let k = 0; k < SEEDS; k++) {
+      const r = S.makeReadRound(level, rng, { recent });
+      if (!r) { readFailed++; fail(`read L${level}: no round could be built`); continue; }
+      readRounds++; readRerolls += r.rerolls;
+      const q = r.question, f = r.forecast, spans = S.pieceSpans(f);
+      recent.push(q.type);
+      counts[q.type] = (counts[q.type] || 0) + 1;
+      const n = recent.length;
+      if (n >= 3 && recent[n - 1] === recent[n - 2] && recent[n - 2] === recent[n - 3]) fail(`read L${level}: ${q.type} three times in a row`);
+      if (!S.READ_POOLS[level].includes(q.type)) fail(`read L${level}: ${q.type} is not in this level's pool`);
+      if (!S.READ_PIECES[level].includes(f.segments.length)) fail(`read L${level}: ${f.segments.length} pieces`);
+      if (!q.text || /undefined|NaN/.test(q.text)) fail(`read: bad text "${q.text}"`);
+      // whole hours / exact fractions
+      if (q.kind === 'hour' && !(Number.isInteger(q.answer) && q.answer >= 0 && q.answer <= S.forecastTotalHours(f))) fail(`read ${q.type}: hour answer ${q.answer}`);
+      if (q.kind === 'piece' && !(Number.isInteger(q.answer) && q.answer >= 0 && q.answer < spans.length)) fail(`read ${q.type}: piece answer ${q.answer}`);
+      if (q.kind === 'typed') {
+        if (!Number.isInteger(q.answer.n) || !Number.isInteger(q.answer.d) || q.answer.d < 1) fail(`read ${q.type}: answer not an exact fraction`);
+        if (level < 4 && q.type !== 'rateOfPiece' && q.answer.d !== 1) fail(`read L${level} ${q.type}: fractional answer before Level 4`);
+        if (q.answer.d > 3 && q.type !== 'rateOfPiece') fail(`read ${q.type}: denominator ${q.answer.d}`);
+        roundTrip(q.answer);
+      }
+      const d = q.data;
+      // uniqueness and correctness, checked independently
+      if (q.type === 'depthAt' && !S.F || q.type === 'depthAt') { const v = S.depthFracAt(f, d.h); if (v.n !== q.answer.n || v.d !== q.answer.d || Math.abs(S.depthAt(f, d.h) - v.n / v.d) > 1e-9) fail('read depthAt: wrong depth'); }
+      if (q.type === 'eventStart') { const first = spans.find(s => s.weather === d.weather); if (first.t0 !== q.answer || q.answer === 0) fail('read eventStart: not the first piece with that weather'); if (spans.filter(s => s.weather === d.weather).length > 1 && !/first/.test(q.text)) fail('read eventStart: should say "first"'); }
+      if (q.type === 'duration') { const h = spans.filter(s => s.weather === d.weather).reduce((a, s) => a + s.t1 - s.t0, 0); if (h !== q.answer.n) fail('read duration: wrong total'); }
+      if (q.type === 'firstReach') {
+        // the first time the line is at D, sampled finely and exactly
+        let first = null;
+        for (let t = 0; t <= S.forecastTotalHours(f) * 60; t++) if (Math.abs(S.depthOnLine(f, t / 60) - d.D) < 1e-9) { first = t / 60; break; }
+        if (first !== q.answer) fail(`read firstReach: first time at ${d.D} in is ${first}, answer ${q.answer}`);
+        if (f.start >= d.D) fail('read firstReach: starts at or above the target');
+      }
+      if (q.type === 'intervalChange') { const ch = S.depthFracAt(f, d.b).n / S.depthFracAt(f, d.b).d - S.depthFracAt(f, d.a).n / S.depthFracAt(f, d.a).d; if (Math.abs(ch - q.answer.n / q.answer.d) > 1e-9) fail('read intervalChange: wrong change'); if (level <= 2 && q.answer.n < 0) fail('read intervalChange: negative before Level 3'); }
+      if (q.type === 'hardest' || q.type === 'mostTotal') {
+        const st = S.snowStats(f);
+        if (!st.uniqRate) fail('read hardest: steepest snow piece not unique');
+        if (q.type === 'hardest' && st.steep.index !== q.answer) fail('read hardest: not the steepest');
+        if (q.type === 'mostTotal' && (!st.uniqGain || st.most.index !== q.answer)) fail('read mostTotal: not the unique most-total piece');
+        if (q.type === 'mostTotal' || (q.type === 'hardest' && level >= 3)) { if (!st.trap || st.steep.index === st.most.index) fail(`read ${q.type} L${level}: trap pair does not hold`); }
+        if (q.type === 'hardest') { hardN++; if (st.trap) trapHard++; }
+      }
+      if (q.type === 'fastestMelt') { const m = spans.filter(s => s.weather === 'sun').map(s => s.rate).sort((a, b) => a - b); if (spans[q.answer].rate !== m[0] || (m.length > 1 && m[0] === m[1])) fail('read fastestMelt: not the unique fastest melt'); }
+      if (q.type === 'rateOfPiece') { const s = spans[d.piece]; if (s.rise * q.answer.d !== q.answer.n * s.run) fail('read rateOfPiece: wrong rate'); if (!/part \d/.test(q.text)) fail('read rateOfPiece: name the part by number too'); }
+      if (q.type === 'sameDepth') {
+        const hits = [];
+        for (let t = 0; t <= S.forecastTotalHours(f) * 60; t++) if (Math.abs(S.depthOnLine(f, t / 60) - d.D) < 1e-9) hits.push(t / 60);
+        if (hits.length !== 2 || !hits.includes(d.h) || !hits.includes(q.answer)) fail(`read sameDepth: depth ${d.D} occurs at ${hits}`);
+      }
+    }
+    if (level === 2 && hardN && (trapHard / hardN < 0.4)) fail(`read L2: only ${(100 * trapHard / hardN).toFixed(0)}% of hardest items are trap-capable`);
+    READ_TABLE[`L${level}`] = counts;
+  }
+  const types = Object.keys(S.READ_MAKERS);
+  console.log('Read the Snow question types per level (5,000 rounds each):');
+  console.log('  ' + ['type'.padEnd(15)].concat([1, 2, 3, 4].map(l => `L${l}`.padStart(6))).join(''));
+  for (const t of types) console.log('  ' + [t.padEnd(15)].concat([1, 2, 3, 4].map(l => String(READ_TABLE[`L${l}`][t] || 0).padStart(6))).join(''));
+  console.log(`  forecasts rerolled: ${readRerolls} over ${readRounds} rounds (${(readRerolls / readRounds).toFixed(2)} per round); rounds that failed: ${readFailed}`);
+
+  // ── Average Rate: 5,000 rounds per level ──
+  const avgReport = [];
+  let avgRerolls = 0;
+  for (let level = 1; level <= 4; level++) {
+    const rng = S.makeRng(7000 + level);
+    let naiveDiff = 0, multi = 0, negs = 0, zeros = 0, events = 0, n = 0;
+    const dens = {};
+    for (let k = 0; k < SEEDS; k++) {
+      const r = S.makeAvgRound(level, rng, {});
+      if (!r) { fail(`avg L${level}: no round`); continue; }
+      n++; avgRerolls += r.rerolls;
+      const it = r.item, f = r.forecast;
+      if (!S.AVG_PIECES[level].includes(f.segments.length)) fail(`avg L${level}: ${f.segments.length} pieces`);
+      if (!S.isLattice(f, it.a) || !S.isLattice(f, it.b)) fail('avg: endpoint off a grid corner');
+      if (it.b - it.a < S.AVG_MIN_LEN) fail('avg: interval shorter than 2 hours');
+      const inside = S.piecesIn(f, it.a, it.b).length;
+      if (level === 1 && inside !== 1) fail('avg L1: interval should be inside one piece');
+      if (level === 2 && inside !== 2) fail('avg L2: interval should cross two pieces');
+      if (level === 3 && !(inside >= 3 || (it.a === 0 && it.b === S.forecastTotalHours(f)))) fail('avg L3: interval should cross 3+ pieces or be the whole graph');
+      if (level === 4 && inside < 2) fail('avg L4: interval should cross pieces');
+      const want = S.F(S.depthFracAt(f, it.b).n - S.depthFracAt(f, it.a).n, it.b - it.a);
+      if (want.n !== it.ans.n || want.d !== it.ans.d) fail('avg: wrong answer');
+      if (it.ans.d > S.AVG_MAX_DEN[level]) fail(`avg L${level}: denominator ${it.ans.d}`);
+      if (level === 1) { const p = S.pieceSpans(f)[S.piecesIn(f, it.a, it.b)[0].index]; if (p.rise * it.ans.d !== it.ans.n * p.run) fail('avg L1: answer should be the piece rate'); }
+      dens[it.ans.d] = (dens[it.ans.d] || 0) + 1;
+      if (inside > 1) { multi++; if (it.naiveDiffers) naiveDiff++; }
+      if (it.ans.n < 0) negs++; if (it.ans.n === 0) zeros++;
+      if (it.eventText) { events++; if (!/^the |^when /.test(it.eventText.a)) fail('avg L4: odd event text'); }
+      roundTrip(it.ans);
+      if (S.checkPins(it, [it.b, it.a]).ok !== true || S.checkPins(it, [it.a, it.b + (it.b < S.forecastTotalHours(f) ? 1 : -1)]).ok) fail('avg: checkPins');
+    }
+    const share = (a, b) => (b ? (100 * a / b).toFixed(0) + '%' : '—');
+    if (level >= 2 && naiveDiff / multi < 0.7) fail(`avg L${level}: naive mean differs in only ${share(naiveDiff, multi)}`);
+    if (level === 3 && negs / n < 0.25) fail(`avg L3: negative answers ${share(negs, n)} (< 25%)`);
+    if (level === 3 && zeros / n < 0.10) fail(`avg L3: zero answers ${share(zeros, n)} (< 10%)`);
+    avgReport.push(`  L${level}: naive mean ≠ truth ${share(naiveDiff, multi)}, negative ${share(negs, n)}, zero ${share(zeros, n)}${level === 4 ? `, named by story events ${share(events, n)}` : ''}; denominators ${JSON.stringify(dens)}`);
+  }
+  console.log('Average Rate (5,000 rounds per level):\n' + avgReport.join('\n') + `\n  forecasts rerolled: ${avgRerolls} over ${4 * SEEDS} rounds`);
+  console.log(`round trip: ${roundTrips} spellings accepted`);
+
+  // ── Error detectors: a crafted wrong answer triggers each message ──
+  const findRead = (type, level, test) => {
+    for (let seed = 1; seed < 4000; seed++) {
+      const rng = S.makeRng(seed * 17 + level);
+      const f = S.generateForecast(rng, { numSegments: S.READ_PIECES[level][0] });
+      const q = S.makeReadQuestion(f, level, type, rng, { trap: type === 'hardest' || type === 'mostTotal' });
+      if (q && test(q, f)) return { q, f };
+    }
+    return null;
+  };
+  const expectRead = (label, type, level, test, response, code) => {
+    const hit = findRead(type, level, test);
+    if (!hit) { fail(`detector ${label}: no item found`); return; }
+    const g = S.gradeReadAnswer(hit.q, response(hit.q, hit.f), hit.f);
+    if (g.code !== code || !g.message) fail(`detector ${label}: got ${g.code} (${g.message})`);
+  };
+  const T = (fr) => S.formatFrac(fr).replace('−', '-');
+  expectRead('depthAt swapped axes', 'depthAt', 2, () => true, q => ({ text: String(q.data.h) }), 'swappedAxes');
+  expectRead('depthAt off by one', 'depthAt', 2, (q, f) => { const v = S.depthFracAt(f, q.data.h + 1); return q.data.h + 1 <= S.forecastTotalHours(f) && !(v.n === q.answer.n && v.d === q.answer.d) && !(v.d === 1 && v.n === q.data.h); }, (q, f) => ({ text: T(S.depthFracAt(f, q.data.h + 1)) }), 'offByOne');
+  expectRead('intervalChange end depth', 'intervalChange', 3, () => true, q => ({ text: T(q.data.db) }), 'endDepth');
+  expectRead('intervalChange wrong sign', 'intervalChange', 3, () => true, q => ({ text: T(S.F(-q.answer.n, q.answer.d)) }), 'wrongSign');
+  expectRead('intervalChange interval length', 'intervalChange', 3, () => true, q => ({ text: String(q.data.b - q.data.a) }), 'intervalLength');
+  expectRead('duration end hour', 'duration', 2, q => q.data.endHour !== q.answer.n, q => ({ text: String(q.data.endHour) }), 'endHour');
+  expectRead('duration one piece', 'duration', 4, q => q.data.eachHours.length > 1 && !q.data.eachHours.includes(q.data.endHour) && q.data.eachHours[0] !== q.answer.n, q => ({ text: String(q.data.eachHours[0]) }), 'onePiece');
+  expectRead('firstReach later hour', 'firstReach', 3, q => q.data.later.length > 0, q => ({ hour: q.data.later[0] }), 'later');
+  expectRead('firstReach swapped axes', 'firstReach', 3, (q, f) => q.data.D <= S.forecastTotalHours(f) && !q.data.later.includes(q.data.D) && Math.abs(q.data.D - q.answer) > 1, q => ({ hour: q.data.D }), 'swappedAxes');
+  expectRead('eventStart off by one', 'eventStart', 2, (q, f) => { const v = S.depthFracAt(f, q.answer); return !(v.d === 1 && v.n === q.answer + 1); }, q => ({ hour: q.answer + 1 }), 'offByOne');
+  expectRead('hardest trap', 'hardest', 3, q => q.data.trap, q => ({ piece: q.data.mostPiece }), 'trapMost');
+  expectRead('mostTotal trap', 'mostTotal', 3, () => true, q => ({ piece: q.data.steepPiece }), 'trapSteep');
+  expectRead('fastestMelt picked snow', 'fastestMelt', 3, (q, f) => S.pieceSpans(f).some(s => s.weather === 'snow'), (q, f) => ({ piece: S.pieceSpans(f).find(s => s.weather === 'snow').index }), 'notMelt');
+  expectRead('rateOfPiece inverted', 'rateOfPiece', 3, q => q.data.run !== Math.abs(q.data.rise) && q.data.rise > 0, q => ({ text: `${q.data.run}/${q.data.rise}` }), 'inverted');
+  expectRead('rateOfPiece sign', 'rateOfPiece', 3, q => q.data.melting, q => ({ text: T(S.F(-q.answer.n, q.answer.d)) }), 'wrongSign');
+  expectRead('rateOfPiece total change', 'rateOfPiece', 3, q => q.data.hours !== q.data.run && Math.abs(q.data.change) !== q.data.run, q => ({ text: String(q.data.change) }), 'totalChange');
+  expectRead('sameDepth same hour', 'sameDepth', 4, () => true, q => ({ hour: q.data.h }), 'sameHour');
+  expectRead('fallback', 'depthAt', 1, (q, f) => q.answer.n + 7 !== q.data.h, q => ({ text: String(q.answer.n + 7) }), 'fallback');
+
+  const findAvg = (level, test) => {
+    for (let seed = 1; seed < 4000; seed++) { const r = S.makeAvgRound(level, S.makeRng(seed * 23 + level), {}); if (r && test(r.item)) return r.item; }
+    return null;
+  };
+  const expectAvg = (label, level, test, text, code) => {
+    const it = findAvg(level, test);
+    if (!it) { fail(`detector ${label}: no item found`); return; }
+    const g = S.gradeAvgRate(it, text(it));
+    if (g.code !== code || !g.message) fail(`detector ${label}: got ${g.code} (${g.message})`);
+    return g;
+  };
+  const rise = it => it.db - it.da;
+  const run = it => it.b - it.a;
+  const gN = expectAvg('naive mean', 2, it => it.naiveDiffers, it => T(it.naiveMean), 'naiveMean');
+  if (gN && !/\(.+\) \/ \(.+\) = .+, not /.test(gN.detail || '')) fail(`detector naive mean: weighted explanation missing (${gN && gN.detail})`);
+  expectAvg('no divide', 2, it => run(it) > 1 && rise(it) !== 0 && !S.F(rise(it)).n === false && !(it.naiveMean.n === rise(it) && it.naiveMean.d === 1), it => String(rise(it)), 'noDivide');
+  expectAvg('inverted', 2, it => rise(it) !== 0 && Math.abs(rise(it)) !== run(it) && !(it.naiveMean.n * rise(it) === run(it) * it.naiveMean.d), it => `${run(it)}/${rise(it)}`, 'inverted');
+  expectAvg('wrong sign', 2, it => it.ans.n !== 0 && !(it.naiveMean.n === -it.ans.n && it.naiveMean.d === it.ans.d) && !(Math.abs(rise(it)) === run(it)), it => T(S.F(-it.ans.n, it.ans.d)), 'wrongSign');
+  expectAvg('end over end', 2, it => { const v = S.F(it.db, it.b); const bad = [it.naiveMean, S.F(rise(it)), it.ans, S.F(-it.ans.n, it.ans.d)].concat(rise(it) ? [S.F(run(it), rise(it))] : []); return it.a > 0 && !bad.some(x => x.n === v.n && x.d === v.d); }, it => `${it.db}/${it.b}`, 'endOverEnd');
+  expectAvg('whole length', 3, it => { const v = S.F(rise(it), it.total); const bad = [it.naiveMean, S.F(rise(it)), it.ans, S.F(-it.ans.n, it.ans.d), S.F(it.db, it.b)].concat(rise(it) ? [S.F(run(it), rise(it))] : []); return run(it) !== it.total && rise(it) !== 0 && !bad.some(x => x.n === v.n && x.d === v.d); }, it => `${rise(it)}/${it.total}`, 'wholeLength');
+
+  // ── Sentence grader ──
+  const one = findAvg(1, it => it.ans.n > 0), down = findAvg(3, it => it.ans.n < 0), zero = findAvg(3, it => it.ans.n === 0);
+  if (!one || !down || !zero) fail('sentence: test items not found');
+  else {
+    const G = (it, direction, whole) => S.gradeSentence(it, { direction, whole });
+    if (!G(one, 'deeper', 'was').correct) fail('sentence: inside one piece, rising = deeper / was');
+    if (G(one, 'deeper', 'wasnot').correct || G(one, 'shallower', 'was').correct) fail('sentence: wrong blanks should fail');
+    if (!G(down, 'shallower', 'wasnot').correct || G(down, 'deeper', 'wasnot').directionOk) fail('sentence: falling = shallower / was not');
+    if (!/negative/.test(G(down, 'deeper', 'wasnot').message)) fail('sentence: direction message should mention the sign');
+    const z = G(zero, 'same', 'wasnot');
+    if (!z.correct || !/Zero average/.test(z.note)) fail('sentence: zero answer = same depth / was not, with the note');
+    if (G(zero, 'same', 'was').correct) fail('sentence: zero across pieces is not a constant rate');
+    if (G(one, '', '').correct || !G(one, '', '').message) fail('sentence: unchosen blanks should not pass');
+    if (S.SENTENCE_COUNTS_FOR_STREAK !== true) fail('sentence: SENTENCE_COUNTS_FOR_STREAK should default to true');
+  }
+  // New ids in the per-mode storage.
+  if (!S.SCORE_MODES.includes('readsnow') || !S.SCORE_MODES.includes('avgrate')) fail('scoring: readsnow and avgrate need their own storage');
+  // Type mixing rules.
+  if (S.readTypeOptions(1, ['depthAt', 'depthAt']).includes('depthAt')) fail('read: a third depthAt in a row should be excluded');
+  if (S.readNewTypes(4).join() !== 'sameDepth' || S.readNewTypes(2).length !== 3) fail('read: newly unlocked types');
+}
+
 const repeated = Object.entries(failCounts).filter(([, n]) => n > 3);
 for (const [k, n] of repeated) console.error(`  (…${n} failures like: ${k})`);
 console.log(`${SEEDS} seeds x ${SCALES.length} scales checked, ${failures} failure(s).`);

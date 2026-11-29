@@ -6,7 +6,7 @@ Karl's standing rules (from `BUILD-SNOW-1A4-LEVELS-FIT-AXES-SHIP.md`, Section 1)
 - **Commit and push straight to `main`.** No long-lived branches, no waiting for approval before a push.
 - **Run the checks first.** Before every push: `node snowModel.test.mjs` (must end with `0 failure(s)`) and the browser checks the build doc lists (1366x768, dark and light, no scroll, no console errors, text at least 16 px). Fix anything that fails before pushing.
 - **Hide unfinished work behind `?dev=1`.** A mode appears in the header only when it is complete and tested.
-- **Restore point:** tag `snow-1a-stable` marks `fb5f658`, the version that was live before the 1A.4 ship. To restore: `git checkout snow-1a-stable -- snow-challenge.html snowModel.js`.
+- **Restore point:** `fb5f658` is the version that was live before the 1A.4 ship (tag `snow-1a-stable`; the cloud sandbox could not push tags, so the tag may exist only locally). To restore: `git checkout fb5f658 -- snow-challenge.html snowModel.js`.
 - **After each push:** wait for GitHub Pages, open the live page and confirm the new commit is serving (no errors, the modes load).
 
 ## Ending a build

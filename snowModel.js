@@ -288,6 +288,18 @@
   // ── Fractions (hover pins, rates): never decimals ──
   function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; }
   function reduceFrac(n, d) { if (d < 0) { n = -n; d = -d; } const g = gcd(n, d); return [n / g, d / g]; }
+  // 2A: exact fractions { n, d } (d > 0, lowest terms). No floats.
+  function F(n, d) { d = d == null ? 1 : d; if (!d) throw new Error('F: zero denominator'); const [a, b] = reduceFrac(n, d); return { n: a === 0 ? 0 : a, d: b }; }
+  const add = (x, y) => F(x.n * y.d + y.n * x.d, x.d * y.d);
+  const sub = (x, y) => F(x.n * y.d - y.n * x.d, x.d * y.d);
+  const neg = x => F(-x.n, x.d);
+  const eq = (x, y) => x.n * y.d === y.n * x.d;
+  const lt = (x, y) => x.n * y.d < y.n * x.d;
+  // "3/4", "−2", "1 1/2" never; improper on purpose ("3/2"). signed: "+3".
+  function formatFrac(x, signed) {
+    const s = x.n < 0 ? '−' : signed && x.n > 0 ? '+' : '';
+    return s + (x.d === 1 ? `${Math.abs(x.n)}` : `${Math.abs(x.n)}/${x.d}`);
+  }
   // value -> [numerator, denominator] with the smallest denominator <= maxDen
   // that represents it exactly (to 1e-6), or null.
   function asFraction(v, maxDen) {
@@ -420,7 +432,7 @@
   // streak, level and level progress, in one JSON key per mode. The medal
   // is derived from the best streak (3 bronze, 5 silver, 10 gold), so it
   // is never lost. Explorer has no score.
-  const SCORE_MODES = ['match', 'story', 'draw'];
+  const SCORE_MODES = ['match', 'story', 'draw', 'readsnow', 'avgrate'];
   const modeKey = m => `sc_mode_${m}`;
   const lastItemKey = m => `sc_last_item_${m}`;
   // The keys used before 1A.3 (Match the Forecast only). Migrated into
@@ -1173,7 +1185,487 @@
       return piece ? { ok: true, reason: '', piece } : { ok: false, reason: 'There is no room for another piece' };
     }
 
+    // ══════════════════════════════════════════════════════════════
+    // 2A: READ THE SNOW and AVERAGE RATE OF CHANGE
+    // Every answer is a whole hour, a piece, or an exact fraction. All
+    // arithmetic here is on integer fractions { n, d } (d > 0, lowest
+    // terms), never floating point.
+    // ══════════════════════════════════════════════════════════════
+
+    // ── Depth on the line as an exact fraction, at a whole hour ──
+    // (Generated forecasts never clamp: melts stay above 0, snow stays
+    // under MAX_DEPTH, so the line IS the depth.)
+    function depthFracAt(f, h) {
+      const spans = pieceSpans(f);
+      if (!spans.length) return F(f.start);
+      for (const s of spans) {
+        if (h <= s.t1) return add(F(s.d0), F(s.rise * (h - s.t0), s.run));
+      }
+      return F(spans[spans.length - 1].d1);
+    }
+    const isLattice = (f, h) => depthFracAt(f, h).d === 1;
+    // Every time the line is at depth D (exact fractions), plus any flat
+    // stretch sitting at D. -> { times: [Frac], flat: bool }
+    function timesAtDepth(f, D) {
+      const out = [], key = new Set();
+      let flat = false;
+      for (const s of pieceSpans(f)) {
+        if (s.rise === 0) { if (s.d0 === D) flat = true; continue; }
+        // t = t0 + (D - d0) * run / rise, inside [t0, t1]
+        const t = add(F(s.t0), F((D - s.d0) * s.run, s.rise));
+        if (lt(t, F(s.t0)) || lt(F(s.t1), t)) continue;
+        const k = `${t.n}/${t.d}`;
+        if (!key.has(k)) { key.add(k); out.push(t); }
+      }
+      out.sort((a, b) => (lt(a, b) ? -1 : 1));
+      return { times: out, flat };
+    }
+    const total = f => forecastTotalHours(f);
+    const pieceName = i => `the ${PIECE_COLOR_NAMES[i % PIECE_COLOR_NAMES.length]} part (part ${i + 1})`;
+    const hoursWord = n => (n === 1 ? '1 hour' : `${n} hours`);
+    const WEATHER_TEXT = {
+      // eventStart: "when did it ..."; duration: "how long ..."
+      snow:   { start: 'start snowing', startFirst: 'first start snowing', dur: 'For how many hours did it snow' },
+      sun:    { start: 'the sun come out', startFirst: 'the sun first come out', dur: 'For how many hours was the snow melting' },
+      cloudy: { start: 'turn cloudy', startFirst: 'first turn cloudy', dur: 'How long was it cloudy' },
+    };
+
+    // ── Read the Snow (2A, Section 4) ──
+    const READ_PIECES = { 1: [3], 2: [4], 3: [4, 5], 4: [5] };
+    const READ_POOLS = {
+      1: ['depthAt', 'eventStart', 'duration'],
+      2: ['depthAt', 'eventStart', 'duration', 'firstReach', 'intervalChange', 'hardest'],
+      3: ['depthAt', 'eventStart', 'duration', 'firstReach', 'intervalChange', 'hardest', 'mostTotal', 'fastestMelt', 'rateOfPiece'],
+      4: ['depthAt', 'eventStart', 'duration', 'firstReach', 'intervalChange', 'hardest', 'mostTotal', 'fastestMelt', 'rateOfPiece', 'sameDepth'],
+    };
+    const READ_KIND = {
+      depthAt: 'typed', duration: 'typed', intervalChange: 'typed', rateOfPiece: 'typed',
+      eventStart: 'hour', firstReach: 'hour', sameDepth: 'hour',
+      hardest: 'piece', mostTotal: 'piece', fastestMelt: 'piece',
+    };
+    const READ_UNIT = { depthAt: 'inches', duration: 'hours', intervalChange: 'inches', rateOfPiece: 'inches per hour' };
+    const READ_TRAP_SHARE_L2 = 0.5;      // Level 2: share of 'hardest' items that are trap-capable
+    const READ_FRACTION_SHARE_L4 = 0.5;  // Level 4: share of depthAt / intervalChange using a fractional depth
+    const READ_NEGATIVE_SHARE = 0.4;     // Level 3+: share of intervalChange items aimed at a negative change
+    const READ_MAX_RUN = 2;              // no question type more than twice in a row
+    const READ_FORECAST_TRIES = 80;      // forecasts tried for one question type before switching type
+
+    // Which question types this level may ask next, given the recent ones.
+    function readTypeOptions(level, recent) {
+      const pool = READ_POOLS[level] || READ_POOLS[1];
+      recent = recent || [];
+      const n = recent.length;
+      if (n >= READ_MAX_RUN && recent.slice(n - READ_MAX_RUN).every(t => t === recent[n - 1])) return pool.filter(t => t !== recent[n - 1]);
+      return pool.slice();
+    }
+    // Types new at this level (for the first round after a level-up).
+    function readNewTypes(level) {
+      const prev = new Set(READ_POOLS[level - 1] || []);
+      return (READ_POOLS[level] || []).filter(t => !prev.has(t));
+    }
+
+    // Snow pieces: steepest / most total, each unique, and whether they differ.
+    function snowStats(f) {
+      const sp = pieceSpans(f).filter(s => s.weather === 'snow');
+      const byRate = sp.slice().sort((a, b) => b.rate - a.rate);
+      const byGain = sp.slice().sort((a, b) => (b.d1 - b.d0) - (a.d1 - a.d0));
+      const uniqRate = sp.length >= 2 && byRate[0].rate > byRate[1].rate + 1e-9;
+      const uniqGain = sp.length >= 2 && (byGain[0].d1 - byGain[0].d0) > (byGain[1].d1 - byGain[1].d0);
+      return { sp, steep: byRate[0], most: byGain[0], uniqRate, uniqGain, trap: uniqRate && uniqGain && byRate[0].index !== byGain[0].index };
+    }
+
+    const READ_MAKERS = {
+      depthAt(f, level, rng) {
+        const T = total(f);
+        const hrs = [];
+        for (let h = 1; h <= T; h++) hrs.push(h);
+        let cands = hrs.filter(h => isLattice(f, h));
+        if (level >= 4 && rng() < READ_FRACTION_SHARE_L4) {
+          const fr = hrs.filter(h => !isLattice(f, h) && [2, 3].includes(depthFracAt(f, h).d));
+          if (fr.length) cands = fr;
+        }
+        if (!cands.length) return null;
+        const h = pick(rng, cands), ans = depthFracAt(f, h);
+        if (eq(ans, F(h))) return null; // depth = hour would hide the swapped-axes mistake
+        return { text: `How deep is the snow at hour ${h}?`, answer: ans, data: { h }, highlight: { hour: h } };
+      },
+      eventStart(f, level, rng) {
+        const spans = pieceSpans(f);
+        const ws = ['snow', 'sun', 'cloudy'].filter(w => { const s = spans.find(x => x.weather === w); return s && s.t0 > 0; });
+        if (!ws.length) return null;
+        const w = pick(rng, ws);
+        const first = spans.find(x => x.weather === w), count = spans.filter(x => x.weather === w).length;
+        const verb = w === 'sun' ? 'did' : 'did it';
+        const phrase = count > 1 ? WEATHER_TEXT[w].startFirst : WEATHER_TEXT[w].start;
+        const text = w === 'sun' ? `When did ${phrase}?` : `When ${verb} ${phrase}?`;
+        return { text, answer: first.t0, data: { weather: w, piece: first.index }, highlight: { hour: first.t0, piece: first.index } };
+      },
+      duration(f, level, rng) {
+        const spans = pieceSpans(f);
+        const ws = ['snow', 'sun', 'cloudy'].filter(w => spans.some(x => x.weather === w));
+        const w = pick(rng, ws);
+        const mine = spans.filter(x => x.weather === w);
+        const hours = mine.reduce((a, s) => a + s.t1 - s.t0, 0);
+        const many = mine.length > 1;
+        return { text: `${WEATHER_TEXT[w].dur}${many ? ' in total' : ''}?`, answer: F(hours),
+          data: { weather: w, pieces: mine.map(s => s.index), endHour: mine[mine.length - 1].t1, eachHours: mine.map(s => s.t1 - s.t0) },
+          highlight: { pieces: mine.map(s => s.index) } };
+      },
+      firstReach(f, level, rng) {
+        const T = total(f), cands = [];
+        for (let h = 1; h <= T; h++) {
+          if (!isLattice(f, h)) continue;
+          const D = depthFracAt(f, h).n;
+          if (D <= f.start || D === h) continue; // "reach" = rises to it; D = h hides swapped axes
+          const at = timesAtDepth(f, D);
+          if (at.times.length && eq(at.times[0], F(h)) && !(at.flat && pieceSpans(f).some(s => s.rise === 0 && s.d0 === D && s.t0 < h))) cands.push({ h, D, later: at.times.slice(1).filter(t => t.d === 1).map(t => t.n) });
+        }
+        if (!cands.length) return null;
+        const c = pick(rng, cands);
+        return { text: `When does the snow first reach ${c.D} inches?`, answer: c.h, data: { D: c.D, later: c.later }, highlight: { hour: c.h } };
+      },
+      intervalChange(f, level, rng) {
+        const T = total(f);
+        const frac = level >= 4 && rng() < READ_FRACTION_SHARE_L4;
+        const wantNeg = level >= 3 && rng() < READ_NEGATIVE_SHARE;
+        const ok = h => (frac ? [1, 2, 3].includes(depthFracAt(f, h).d) : isLattice(f, h));
+        const cands = [];
+        for (let a = 0; a <= T; a++) for (let b = a + 2; b <= T; b++) {
+          if (!ok(a) || !ok(b)) continue;
+          const da = depthFracAt(f, a), db = depthFracAt(f, b), ch = sub(db, da);
+          if (frac && da.d === 1 && db.d === 1) continue;
+          if (ch.d > 3) continue; // Level 4 fractions stay in halves and thirds
+          if (ch.n === 0 || eq(ch, F(b - a)) || eq(ch, F(a - b)) || eq(ch, db) || eq(F(-ch.n, ch.d), db)) continue; // keep the detectors unambiguous
+          if (level <= 2 && ch.n < 0) continue;
+          cands.push({ a, b, da, db, ch });
+        }
+        if (!cands.length) return null;
+        let pool = cands;
+        if (wantNeg) { const neg = cands.filter(c => c.ch.n < 0); if (neg.length) pool = neg; } else if (level >= 3) { const pos = cands.filter(c => c.ch.n > 0); if (pos.length) pool = pos; }
+        const c = pick(rng, pool);
+        return { text: `How much did the snow depth change from hour ${c.a} to hour ${c.b}?`, answer: c.ch,
+          data: { a: c.a, b: c.b, da: c.da, db: c.db }, highlight: { hours: [c.a, c.b] } };
+      },
+      hardest(f, level, rng, opts) {
+        const st = snowStats(f);
+        if (!st.uniqRate) return null;
+        if (opts.trap && !st.trap) return null;
+        return { text: 'When did it snow the hardest?', answer: st.steep.index,
+          data: { trap: st.trap, mostPiece: st.most.index, steepPiece: st.steep.index }, highlight: { piece: st.steep.index } };
+      },
+      mostTotal(f, level, rng) {
+        const st = snowStats(f);
+        if (!st.trap) return null; // always asked in the trap setup
+        return { text: 'Which part of the story added the most snow in total?', answer: st.most.index,
+          data: { trap: true, mostPiece: st.most.index, steepPiece: st.steep.index }, highlight: { piece: st.most.index } };
+      },
+      fastestMelt(f) {
+        const sp = pieceSpans(f).filter(s => s.weather === 'sun').sort((a, b) => a.rate - b.rate);
+        if (!sp.length || (sp.length > 1 && Math.abs(sp[0].rate - sp[1].rate) < 1e-9)) return null;
+        return { text: 'When did the snow melt the fastest?', answer: sp[0].index, data: { melts: sp.length }, highlight: { piece: sp[0].index } };
+      },
+      rateOfPiece(f, level, rng) {
+        const sp = pieceSpans(f).filter(s => s.rise !== 0);
+        if (!sp.length) return null;
+        // Favor fractional rates (that is where typed fractions get used).
+        const fr = sp.filter(s => s.run > 1);
+        const s = fr.length && rng() < 0.7 ? pick(rng, fr) : pick(rng, sp);
+        const text = s.weather === 'snow'
+          ? `How fast was it snowing during ${pieceName(s.index)}?`
+          : `How fast was the snow depth changing during ${pieceName(s.index)}?`;
+        return { text, answer: F(s.rise, s.run), data: { piece: s.index, rise: s.rise, run: s.run, change: s.d1 - s.d0, hours: s.t1 - s.t0, melting: s.rise < 0 },
+          highlight: { piece: s.index } };
+      },
+      sameDepth(f, level, rng) {
+        const T = total(f), cands = [];
+        for (let h = 0; h <= T; h++) {
+          if (!isLattice(f, h)) continue;
+          const D = depthFracAt(f, h).n;
+          const at = timesAtDepth(f, D);
+          if (at.flat) continue; // not on (or level with) a flat piece
+          if (at.times.length !== 2 || at.times.some(t => t.d !== 1)) continue;
+          const other = at.times.map(t => t.n).find(x => x !== h);
+          if (other == null || other === D) continue;
+          cands.push({ h, D, other });
+        }
+        if (!cands.length) return null;
+        const c = pick(rng, cands);
+        return { text: `At what other hour was the snow the same depth as at hour ${c.h}?`, answer: c.other, data: { h: c.h, D: c.D }, highlight: { hours: [c.h, c.other] } };
+      },
+    };
+
+    // One question of `type` on forecast f, or null if f can't support it.
+    function makeReadQuestion(f, level, type, rng, opts) {
+      opts = opts || {};
+      const r = READ_MAKERS[type](f, level, rng, opts);
+      if (!r) return null;
+      return Object.assign({ type, kind: READ_KIND[type], unit: READ_UNIT[type] || null, level }, r);
+    }
+    // A whole Read the Snow round: picks the type (avoiding a third in a
+    // row; `prefer` = types to try first, e.g. just unlocked), then
+    // rerolls forecasts until one supports it. rerolls = forecasts thrown away.
+    function makeReadRound(level, rng, opts) {
+      opts = opts || {};
+      let types = readTypeOptions(level, opts.recent);
+      const prefer = (opts.prefer || []).filter(t => types.includes(t));
+      const order = [];
+      if (opts.type && READ_MAKERS[opts.type]) order.push(opts.type);
+      if (prefer.length) order.push(pick(rng, prefer));
+      while (types.length) { const t = pick(rng, types); types = types.filter(x => x !== t); order.push(t); }
+      let rerolls = 0;
+      for (const type of order) {
+        const trap = type === 'mostTotal' || (type === 'hardest' && (level >= 3 || (level === 2 && rng() < READ_TRAP_SHARE_L2)));
+        for (let k = 0; k < READ_FORECAST_TRIES; k++) {
+          const counts = READ_PIECES[level] || READ_PIECES[1];
+          const f = generateForecast(rng, { numSegments: pick(rng, counts) });
+          const q = makeReadQuestion(f, level, type, rng, { trap });
+          if (q) return { forecast: f, question: q, rerolls };
+          rerolls++;
+        }
+      }
+      return null;
+    }
+
+    // ── Answer parser (2A, Section 3) ──
+    // -> { ok: true, num, den, decimal } in lowest terms, or { ok: false, reason }.
+    // decimal: the text was a decimal (accepted only if it equals the answer).
+    const PARSE_MSG = {
+      empty: 'Type a number.',
+      letters: 'Numbers only, like 3, -2 or 2/3.',
+      zero: 'A fraction can’t have 0 on the bottom.',
+      bars: 'Use one fraction bar, like 2/3.',
+      signs: 'Use one sign at most, like -2.',
+      shape: 'Type a whole number or a fraction like 2/3.',
+      exact: 'Give an exact answer: a whole number or a fraction like 2/3.',
+    };
+    function parseAnswer(text) {
+      const bad = reason => ({ ok: false, reason, message: PARSE_MSG[reason] });
+      let s = String(text == null ? '' : text).replace(/−|–|—/g, '-').trim();
+      if (!s) return bad('empty');
+      if (/[^0-9+\-./\s]/.test(s)) return bad('letters');
+      if ((s.match(/\//g) || []).length > 1) return bad('bars');
+      let sign = 1;
+      const m0 = /^([+-])\s*/.exec(s);
+      if (m0) { sign = m0[1] === '-' ? -1 : 1; s = s.slice(m0[0].length); }
+      if (/[+-]/.test(s)) return bad('signs');
+      let m;
+      if ((m = /^(\d+)$/.exec(s))) return okFrac(sign * +m[1], 1, false);
+      if ((m = /^(\d*)\.(\d+)$/.exec(s)) || (m = /^(\d+)\.()$/.exec(s))) {
+        const whole = m[1] || '0', dec = m[2];
+        const den = Math.pow(10, dec.length);
+        return okFrac(sign * (+whole * den + (dec ? +dec : 0)), den, true);
+      }
+      if ((m = /^(\d+)\s*\/\s*(\d+)$/.exec(s))) { if (+m[2] === 0) return bad('zero'); return okFrac(sign * +m[1], +m[2], false); }
+      if ((m = /^(\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(s))) { if (+m[3] === 0) return bad('zero'); return okFrac(sign * (+m[1] * +m[3] + +m[2]), +m[3], false); }
+      return bad('shape');
+      function okFrac(n, d, decimal) { const r = F(n, d); return { ok: true, num: r.n, den: r.d, decimal }; }
+    }
+    // Check a typed answer against an exact fraction. -> { status:
+    // 'right' | 'wrong' | 'invalid' (not scored: say why), value, message }
+    // A decimal that is not exactly the answer but rounds to it is
+    // 'invalid' with the exact-answer message (not scored).
+    function checkTyped(text, ans) {
+      const p = parseAnswer(text);
+      if (!p.ok) return { status: 'invalid', message: p.message, reason: p.reason };
+      const v = F(p.num, p.den);
+      if (eq(v, ans)) return { status: 'right', value: v };
+      if (p.decimal && !terminates(ans) && Math.abs(p.num / p.den - ans.n / ans.d) < 0.06) return { status: 'invalid', message: PARSE_MSG.exact, reason: 'exact' };
+      return { status: 'wrong', value: v };
+    }
+    function terminates(fr) { let d = fr.d; while (d % 2 === 0) d /= 2; while (d % 5 === 0) d /= 5; return d === 1; }
+
+    // ── Grading Read the Snow (2A, Section 4.4) ──
+    // response: { text } (typed), { hour } or { piece }.
+    // -> { status: 'right' | 'wrong' | 'invalid', code, message, compare }
+    const fmt = fr => formatFrac(fr);
+    function gradeReadAnswer(q, response, f) {
+      const right = { status: 'right', code: null, message: '' };
+      const wrong = (code, message, extra) => Object.assign({ status: 'wrong', code, message }, extra || {});
+      if (q.kind === 'typed') {
+        const c = checkTyped(response.text, q.answer);
+        if (c.status !== 'wrong') return c.status === 'right' ? right : { status: 'invalid', code: c.reason, message: c.message };
+        const v = c.value, d = q.data;
+        if (q.type === 'depthAt') {
+          if (eq(v, F(d.h))) return wrong('swappedAxes', `${d.h} is the hour. The question asks for the depth: read across to the depth axis.`);
+          for (const k of [-1, 1]) if (d.h + k >= 0 && d.h + k <= total(f) && eq(v, depthFracAt(f, d.h + k))) return wrong('offByOne', `That’s the depth at hour ${d.h + k}. Find hour ${d.h} on the time axis first.`);
+        }
+        if (q.type === 'intervalChange') {
+          if (eq(v, d.db)) return wrong('endDepth', `${fmt(d.db)} inches is the depth at hour ${d.b}. The change is the end depth minus the start depth.`);
+          if (eq(v, neg(q.answer))) return wrong('wrongSign', 'Right size, wrong sign. Did the snow get deeper or shallower?');
+          if (eq(v, F(d.b - d.a))) return wrong('intervalLength', `${d.b - d.a} is how many hours passed. The question asks how much the depth changed.`);
+        }
+        if (q.type === 'duration') {
+          if (eq(v, F(d.endHour)) && d.endHour !== q.answer.n) return wrong('endHour', `Hour ${d.endHour} is when it ended. How long it lasted is the end hour minus the start hour.`);
+          if (d.eachHours.length > 1 && d.eachHours.some(x => eq(v, F(x)))) return wrong('onePiece', `It was like that in more than one part of the story. Add up all of them.`);
+        }
+        if (q.type === 'rateOfPiece') {
+          if (d.rise !== 0 && eq(v, F(d.run, d.rise))) return wrong('inverted', 'The rise and the run are swapped: inches go on top, hours on the bottom.');
+          if (eq(v, neg(q.answer))) return wrong('wrongSign', d.melting ? 'Melting makes the depth go down, so the rate is negative.' : 'Snowing makes the depth go up, so the rate is positive.');
+          if (d.hours !== d.run && eq(v, F(d.change))) return wrong('totalChange', `That’s how much the depth changed over the whole part (${hoursWord(d.hours)}). Divide by the hours.`);
+        }
+        return wrong('fallback', `Not quite. The answer is shown on the graph.`);
+      }
+      if (q.kind === 'hour') {
+        const h = response.hour;
+        if (h === q.answer) return right;
+        const d = q.data;
+        if (q.type === 'firstReach' && d.later.includes(h)) return wrong('later', `The snow is at ${d.D} inches at hour ${h} too, but not for the first time. Look earlier.`);
+        if (q.type === 'firstReach' && h === d.D) return wrong('swappedAxes', `You picked hour ${h}. ${d.D} is a depth: find where the graph is ${d.D} inches high.`);
+        if (q.type === 'eventStart' && depthFracAt(f, q.answer).d === 1 && h === depthFracAt(f, q.answer).n) return wrong('swappedAxes', `Hour ${h} matches the depth there, not the time. Read the time along the bottom axis.`);
+        if (q.type === 'sameDepth' && h === d.h) return wrong('sameHour', `That’s the hour the question gives. Find a different hour at the same height.`);
+        if (Math.abs(h - q.answer) === 1) return wrong('offByOne', q.type === 'eventStart' ? 'One hour off. Look for the corner where the line changes direction.' : 'One hour off. Check the gridline right at the point.');
+        return wrong('fallback', 'Not quite. The answer is shown on the graph.');
+      }
+      // piece answers
+      const p = response.piece;
+      if (p === q.answer) return right;
+      const spans = pieceSpans(f), s = spans[p], t = spans[q.answer];
+      if (q.type === 'hardest' && p === q.data.mostPiece) return wrong('trapMost', 'That part added the most snow overall, but it took longer. Hardest means fastest: the most inches per hour.', { compare: [p, q.answer] });
+      if (q.type === 'mostTotal' && p === q.data.steepPiece) return wrong('trapSteep', 'That part snowed the fastest, but it was shorter. Most snow in total means the most inches added.', { compare: [p, q.answer] });
+      if ((q.type === 'hardest' || q.type === 'mostTotal') && s && s.weather !== 'snow') return wrong('notSnow', s.weather === 'sun' ? 'That part was melting: the line goes down.' : 'That part was cloudy: the line is flat, no new snow.');
+      if (q.type === 'fastestMelt' && s && s.weather !== 'sun') return wrong('notMelt', 'That part wasn’t melting. Melting parts go down.');
+      return wrong('fallback', 'Not quite. The answer is highlighted.', { compare: t ? [p, q.answer] : null });
+    }
+
+    // ── Average Rate of Change (2A, Section 5) ──
+    const AVG_PIECES = { 1: [2, 3], 2: [3], 3: [4], 4: [5] };
+    const AVG_MIN_LEN = 2;
+    const AVG_MAX_DEN = { 1: 8, 2: 8, 3: 8, 4: 12 };
+    const AVG_NAIVE_TRAP_SHARE = 0.9;   // from Level 2: reject items where the naive mean equals the truth this often
+    const AVG_L3_TARGETS = { negative: 0.33, zero: 0.15 }; // aimed-for shares at Level 3
+    const AVG_EVENT_SHARE_L4 = 0.5;     // Level 4: share of intervals named by story events
+    const AVG_TRIES = 60;
+    // The pieces an interval [a, b] covers, with the hours of each inside it.
+    function piecesIn(f, a, b) {
+      return pieceSpans(f).filter(s => s.t1 > a && s.t0 < b).map(s => ({ index: s.index, rate: F(s.rise, s.run), hours: Math.min(b, s.t1) - Math.max(a, s.t0), weather: s.weather }));
+    }
+    // Events that name a whole hour, for Level 4 "from when ... to when ...".
+    function storyEvents(f) {
+      const spans = pieceSpans(f), out = [{ hour: 0, text: 'the start of the story' }];
+      const seen = new Set();
+      for (const s of spans) {
+        if (s.t0 === 0 || seen.has(s.weather)) { seen.add(s.weather); continue; }
+        seen.add(s.weather);
+        const first = spans.filter(x => x.weather === s.weather).length > 1 ? 'first ' : '';
+        out.push({ hour: s.t0, text: s.weather === 'snow' ? `when it ${first}started snowing` : s.weather === 'sun' ? `when the sun ${first}came out` : `when it ${first}turned cloudy` });
+      }
+      out.push({ hour: total(f), text: 'the end of the story' });
+      return out;
+    }
+    function makeAvgRateItem(f, level, rng, opts) {
+      opts = opts || {};
+      const T = total(f), spans = pieceSpans(f);
+      const cands = [];
+      for (let a = 0; a <= T; a++) for (let b = a + AVG_MIN_LEN; b <= T; b++) {
+        if (!isLattice(f, a) || !isLattice(f, b)) continue;
+        const inside = piecesIn(f, a, b);
+        const shape = inside.length === 1 ? 'one' : inside.length === 2 ? 'two' : 'many';
+        const whole = a === 0 && b === T;
+        if (level === 1 && shape !== 'one') continue;
+        if (level === 2 && shape !== 'two') continue;
+        if (level === 3 && !(shape === 'many' || whole)) continue;
+        if (level >= 4 && shape === 'one') continue;
+        const da = depthFracAt(f, a).n, db = depthFracAt(f, b).n;
+        const ans = F(db - da, b - a);
+        if (ans.d > AVG_MAX_DEN[Math.min(4, level)]) continue;
+        const naive = inside.reduce((acc, p) => add(acc, p.rate), F(0)); const naiveMean = F(naive.n, naive.d * inside.length);
+        cands.push({ a, b, da, db, ans, inside, shape, whole, naiveMean, naiveDiffers: !eq(naiveMean, ans) });
+      }
+      if (!cands.length) return null;
+      let pool = cands;
+      if (level >= 2 && rng() < AVG_NAIVE_TRAP_SHARE) { pool = pool.filter(c => c.naiveDiffers); if (!pool.length) return null; }
+      if (level === 3 && opts.target) {
+        const want = { negative: c => c.ans.n < 0, zero: c => c.ans.n === 0, positive: c => c.ans.n > 0 }[opts.target];
+        pool = pool.filter(want);
+        if (!pool.length) return null;
+      }
+      let ev = null;
+      if (level >= 4 && (opts.events != null ? opts.events : rng() < AVG_EVENT_SHARE_L4)) {
+        const E = storyEvents(f), byHour = new Map(E.map(e => [e.hour, e]));
+        const evPool = pool.filter(c => byHour.has(c.a) && byHour.has(c.b));
+        if (evPool.length) { pool = evPool; ev = byHour; }
+      }
+      // Level 1: choose the piece first, so long flat pieces (which offer
+      // many intervals) don't crowd out the short fractional-rate ones.
+      if (level === 1) { const byPiece = {}; pool.forEach(c => { (byPiece[c.inside[0].index] = byPiece[c.inside[0].index] || []).push(c); }); pool = byPiece[pick(rng, Object.keys(byPiece))]; }
+      const c = pick(rng, pool);
+      const eventText = ev ? { a: ev.get(c.a).text, b: ev.get(c.b).text } : null;
+      const text = eventText
+        ? `What was the average rate of change in snow depth from ${eventText.a} to ${eventText.b}?`
+        : `What was the average rate of change in snow depth from hour ${c.a} to hour ${c.b}?`;
+      return Object.assign(c, { level, text, eventText, total: T, pinStep: level >= 4 });
+    }
+    function makeAvgRound(level, rng, opts) {
+      opts = Object.assign({}, opts);
+      if (level === 3 && !opts.target) {
+        const r = rng();
+        opts.target = r < AVG_L3_TARGETS.negative ? 'negative' : r < AVG_L3_TARGETS.negative + AVG_L3_TARGETS.zero ? 'zero' : 'positive';
+      }
+      let rerolls = 0;
+      for (let pass = 0; pass < 2; pass++) {
+        for (let k = 0; k < AVG_TRIES * (level === 3 ? 4 : 1); k++) {
+          const f = generateForecast(rng, { numSegments: pick(rng, AVG_PIECES[level] || AVG_PIECES[1]) });
+          const it = makeAvgRateItem(f, level, rng, opts);
+          if (it) return { forecast: f, item: it, rerolls };
+          rerolls++;
+        }
+        opts.target = null; // the aimed-for sign was too rare: take any
+      }
+      return null;
+    }
+    // Level 4: the student's two pins (whole hours) vs the question's.
+    function checkPins(item, pins) {
+      const p = pins.slice().sort((x, y) => x - y);
+      if (p.length < 2) return { ok: false, message: 'Pin both ends of the interval on the graph.' };
+      if (p[0] === item.a && p[1] === item.b) return { ok: true, message: '' };
+      const where = item.eventText ? `from ${item.eventText.a} (hour ${item.a}) to ${item.eventText.b} (hour ${item.b})` : `from hour ${item.a} to hour ${item.b}`;
+      return { ok: false, message: `The question says ${where}; your pins are at ${p[0]} and ${p[1]}.` };
+    }
+    // The weighted-average line from the item's own numbers.
+    function weightedText(item) {
+      const parts = item.inside.map(p => `${formatFrac(p.rate, true)} for ${hoursWord(p.hours)}`);
+      const top = item.inside.map(p => `${formatFrac(p.rate, true)} × ${p.hours}`).join(' + ');
+      const bot = item.inside.map(p => p.hours).join(' + ');
+      const plain = `(${item.inside.map(p => formatFrac(p.rate, true)).join(' + ')}) / ${item.inside.length}`;
+      return `${joinList(parts)}: (${top}) / (${bot}) = ${formatFrac(item.ans)}, not ${plain}.`;
+    }
+    function joinList(a) { return a.length <= 2 ? a.join(' and ') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`; }
+    function gradeAvgRate(item, text) {
+      const c = checkTyped(text, item.ans);
+      if (c.status === 'right') return { status: 'right', code: null, message: '' };
+      if (c.status === 'invalid') return { status: 'invalid', code: c.reason, message: c.message };
+      const v = c.value, rise = item.db - item.da, run = item.b - item.a;
+      const wrong = (code, message, extra) => Object.assign({ status: 'wrong', code, message }, extra || {});
+      if (item.inside.length > 1 && eq(v, item.naiveMean)) return wrong('naiveMean', 'You averaged the rates. The pieces last different amounts of time, so each rate counts for as long as it lasted.', { detail: weightedText(item) });
+      if (run !== 1 && eq(v, F(rise))) return wrong('noDivide', `${rise} inches is the total change. Divide it by the hours: (change) ÷ (hours).`);
+      if (rise !== 0 && eq(v, F(run, rise))) return wrong('inverted', 'The fraction is upside down: the change in depth goes on top, the hours on the bottom.');
+      if (item.ans.n !== 0 && eq(v, neg(item.ans))) return wrong('wrongSign', item.ans.n < 0 ? 'Check the sign: the snow ended up shallower, so the rate is negative.' : 'Check the sign: the snow ended up deeper, so the rate is positive.');
+      if (item.a > 0 && eq(v, F(item.db, item.b))) return wrong('endOverEnd', `That’s the depth at hour ${item.b} over ${item.b} hours. Start from hour ${item.a}: subtract the start depth and the start hour.`);
+      if (run !== item.total && eq(v, F(rise, item.total))) return wrong('wholeLength', `You divided by ${item.total} hours, the whole story. This interval is ${run} hours long.`);
+      return wrong('fallback', 'Not quite. Look at the dashed line from one endpoint to the other.');
+    }
+    // The meaning sentence (2A, Section 5.5).
+    const SENTENCE_COUNTS_FOR_STREAK = true;
+    function avgDirection(item) { return item.ans.n > 0 ? 'deeper' : item.ans.n < 0 ? 'shallower' : 'same'; }
+    function avgWholeTime(item) { return item.inside.length === 1 || item.inside.every(p => eq(p.rate, item.inside[0].rate)) ? 'was' : 'wasnot'; }
+    function gradeSentence(item, choice) {
+      const dirOk = choice.direction === avgDirection(item), wholeOk = choice.whole === avgWholeTime(item);
+      let message = '';
+      if (!dirOk) message = choice.direction ? (item.ans.n === 0 ? 'A rate of 0 means the depth ended where it started.' : 'Check the sign of your rate: a negative rate means the depth was falling.') : 'Choose how the depth changed overall.';
+      else if (!wholeOk) message = choice.whole ? (avgWholeTime(item) === 'wasnot' ? 'Look at each part’s own rate on the graph. Was it this rate the whole time?' : 'The interval is inside one piece. Did its rate ever change?') : 'Choose was or was not.';
+      return { correct: dirOk && wholeOk, directionOk: dirOk, wholeOk, message,
+        note: dirOk && wholeOk && item.ans.n === 0 && item.inside.length > 1 ? 'Zero average does not mean nothing happened: the depth went up and came back down.' : '' };
+    }
+
     return {
+      // 2A: Read the Snow + Average Rate of Change
+      parseAnswer, checkTyped, PARSE_MSG, depthFracAt, timesAtDepth, isLattice,
+      READ_PIECES, READ_POOLS, READ_KIND, READ_MAKERS, readTypeOptions, readNewTypes, makeReadQuestion, makeReadRound, gradeReadAnswer, snowStats,
+      READ_TRAP_SHARE_L2, READ_FRACTION_SHARE_L4, READ_NEGATIVE_SHARE, READ_MAX_RUN, READ_FORECAST_TRIES,
+      AVG_PIECES, AVG_MIN_LEN, AVG_MAX_DEN, AVG_NAIVE_TRAP_SHARE, AVG_L3_TARGETS, AVG_EVENT_SHARE_L4, AVG_TRIES,
+      makeAvgRateItem, makeAvgRound, piecesIn, storyEvents, checkPins, gradeAvgRate, weightedText,
+      SENTENCE_COUNTS_FOR_STREAK, avgDirection, avgWholeTime, gradeSentence, pieceName,
+      F, formatFrac,
       // scale
       MAX_DEPTH, MAX_HOURS, MAX_TOTAL_HOURS: MAX_HOURS /* old name */, START_DEPTH_MAX,
       LABEL_EVERY, PEAK_TARGET, PEAK_TARGET_SHARE, SCENE_BANDS, GROUND_STRIP,
