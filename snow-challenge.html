@@ -35,7 +35,7 @@
       --snow-edge: #ffffff;
       /* Piece colors (1A.3, Section 2) are set from SnowModel.PIECE_COLORS
          at startup and on theme change: ONE place to change them. */
-      --piece-1: #6fe0d0; --piece-2: #e86ce8; --piece-3: #d4b04a;
+      --piece-1: #6fe0d0; --piece-2: #e86ce8; --piece-3: #d4b04a; --piece-4: #a0c4ff; --piece-5: #ff9b85;
       /* Medals: metallic gradients. Gold is a deep amber so it never reads
          as Snow's yellow identity color. */
       --metal-bronze: linear-gradient(160deg, #f0b98a 0%, #c27a43 38%, #8c4f25 62%, #d99a66 100%);
@@ -137,6 +137,8 @@
     .colored .story-piece[data-piece="0"] { color: var(--piece-1); }
     .colored .story-piece[data-piece="1"] { color: var(--piece-2); }
     .colored .story-piece[data-piece="2"] { color: var(--piece-3); }
+    .colored .story-piece[data-piece="3"] { color: var(--piece-4); }
+    .colored .story-piece[data-piece="4"] { color: var(--piece-5); }
     .tracing .story-piece { opacity: 0.6; }
     .tracing .story-piece.is-current { opacity: 1; text-decoration: underline; text-decoration-thickness: 3px; text-underline-offset: 5px; }
 
@@ -315,6 +317,11 @@
     /* ── MATCH THE STORY / DRAW: graph + side column (1A.3, Sections 6-7) ── */
     #sideCol { flex: 1; min-width: 0; min-height: 0; flex-direction: column; gap: 10px; }
     #app[data-mode="story"] #chartBox, #app[data-mode="draw"] #chartBox { flex: 0 0 auto; width: 44%; }
+    /* 1A.4: five-piece stories are long; the graph gives the cards room,
+       and the panel's two sides sit side by side (graph above words). */
+    #app[data-mode="story"] #chartBox { width: 38%; }
+    #app[data-mode="story"] #sideCol .vp-sides { flex-direction: row; }
+    #app[data-mode="story"] #sideCol .vp-side { flex-direction: column; align-items: flex-start; gap: 4px; }
     .story-cards { display: flex; flex-direction: column; gap: 10px; flex: 1 1 auto; min-height: 0; overflow: hidden; }
     .story-card {
       text-align: left; background: var(--surface); border: 2px solid var(--border); border-radius: 10px;
@@ -485,7 +492,7 @@
             <div class="track-bg"></div><div class="track-fill" id="trackFill"></div>
           </div>
           <div class="stat-chip"><small>Score</small><b id="scoreVal">0</b></div>
-          <div class="stat-chip" title="Level = how many weather pieces each forecast has. 3 first-try right in a row moves you up."><small>Level</small><b id="levelVal">1</b></div>
+          <div class="stat-chip" title="Level 1 = 2 weather pieces, Level 2 = 3, Level 3 = 4, Level 4 = 5. 3 first-try right in a row moves you up."><small>Level</small><b id="levelVal">1</b></div>
           <div class="streak-actions">
             <button class="hdr-btn" id="resetModeBtn" type="button" title="Clear this challenge's score, streak, level and medal">↺ reset</button>
             <button class="hdr-btn hidden" id="showResultBtn" type="button">Show result</button>
@@ -588,7 +595,13 @@
   }
   const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let geom = null; // cached page rects for the stake-to-graph link line; null = re-measure
-  const DEPTH_LABELS = new Set(SM.axisLabels(SM.MAX_DEPTH));
+  // 1A.4: the graph's window. Explorer keeps the full MAX_HOURS x
+  // MAX_DEPTH (labels every hour across, every 3 inches up, as before);
+  // challenges fit it to the round's data (SM.fitWindow).
+  const FULL_WINDOW = { hours: SM.MAX_HOURS, depth: SM.MAX_DEPTH, xStep: 1, yStep: SM.LABEL_EVERY, full: true };
+  let chartWin = FULL_WINDOW;
+  const winX = w => w.xStep || w.labelEvery, winY = w => w.yStep || w.labelEvery;
+  let DEPTH_LABELS = new Set(SM.axisLabels(SM.MAX_DEPTH));
 
   // ── THEME (same key/pattern as the rest of the site) ──
   const THEME_KEY = 'mm_theme';
@@ -839,7 +852,7 @@
   // A line's forecast decides each straight bit's color: the piece at the
   // bit's midpoint. Chart points include every corner, so colors change
   // exactly at the corners.
-  const pieceColor = i => cssVar(`--piece-${(i % 3) + 1}`);
+  const pieceColor = i => cssVar(`--piece-${(i % SM.MAX_PIECES) + 1}`);
   const lineColorFor = (forecast) => ctx => {
     if (!forecast) return chartTextColor;
     const mid = (ctx.p0.parsed.x + ctx.p1.parsed.x) / 2;
@@ -932,7 +945,8 @@
           type: 'linear', min: 0, max: SM.MAX_HOURS,
           afterFit(scale) { scale.height = 52; },
           title: { display: true, text: 'Time (hours)', color: chartTextColor, font: { family: 'Space Mono', size: 13, weight: 'bold' } },
-          ticks: { color: chartTextColor, font: { family: 'Space Mono', size: 12, weight: 'bold' }, stepSize: 1, autoSkip: false },
+          ticks: { color: chartTextColor, font: { family: 'Space Mono', size: 12, weight: 'bold' }, stepSize: 1, autoSkip: false,
+            callback: v => (v % winX(chartWin) === 0 ? v : '') },
           grid: { color: gridColor() },
         },
         y: {
@@ -947,6 +961,21 @@
       },
     },
   });
+  // Set the graph's window (unit squares: the CSS sizes #chartWrap from
+  // --hours / --depth). Tick labels grow with the cells.
+  function setChartWindow(win) {
+    chartWin = win || FULL_WINDOW;
+    document.documentElement.style.setProperty('--hours', chartWin.hours);
+    document.documentElement.style.setProperty('--depth', chartWin.depth);
+    DEPTH_LABELS = chartWin.full ? new Set(SM.axisLabels(SM.MAX_DEPTH)) : new Set(SM.windowLabels(chartWin.depth, winY(chartWin)));
+    chart.options.scales.x.max = chartWin.hours;
+    chart.options.scales.y.max = chartWin.depth;
+    const fs = chartWin.full ? 12 : 15;
+    chart.options.scales.x.ticks.font.size = fs; chart.options.scales.y.ticks.font.size = fs;
+    geom = null;
+    chart.resize();
+    chart.update('none');
+  }
   function updateChartColors() {
     chart.data.datasets[0].borderColor = chartTextColor;
     chart.options.scales.x.title.color = chartTextColor;
@@ -1016,7 +1045,7 @@
   let L = null;          // current SM.sceneLayout()
   let el = {};           // refs to dynamic scene parts, rebuilt with the scene
   // type: 'night' | 'day' (Section 4). overlay: the Match reveal (Section 2).
-  const scene = { forecast: null, hour: 0, neutral: false, depth: 0, tier: 0, weather: 'none', type: 'night', sun: 0, bright: false, overlay: null };
+  const scene = { forecast: null, hour: 0, neutral: false, depth: 0, tier: 0, weather: 'none', type: 'night', sun: 0, bright: false, overlay: null, ovWin: null };
   // Explorer has no seed: pick day or night once per visit and keep it
   // while the student edits (?scene= forces either).
   const explorerSceneType = URLP.scene || (Math.random() < 0.5 ? 'night' : 'day');
@@ -1054,11 +1083,41 @@
     return mixPal(mixPal(PALETTES.dayClear, PALETTES.dayOvercast, cloud), PALETTES.daySunny, sun);
   }
 
+  let insetShownW = 0, insetAnim = null;
+  const INSET_ANIM_MS = 350;
+  function setInsetWidth(wd) {
+    const I = L.inset;
+    el.insetClipRect.setAttribute('width', wd); el.insetFrame.setAttribute('width', wd);
+    el.insetMag.setAttribute('transform', `translate(${I.x + wd - 14},${I.y + 13})`);
+    el.insetCues.forEach(c => c.setAttribute('x1', I.x + wd - 2));
+  }
+  function animateInsetWidth(from, to) {
+    if (insetAnim) cancelAnimationFrame(insetAnim);
+    const t0 = performance.now();
+    const step = now => {
+      const k = Math.max(0, Math.min(1, (now - t0) / INSET_ANIM_MS)), e = 1 - Math.pow(1 - k, 3); // rAF time can precede t0
+      setInsetWidth(from + (to - from) * e);
+      insetAnim = k < 1 ? requestAnimationFrame(step) : null;
+    };
+    setInsetWidth(from);
+    insetAnim = requestAnimationFrame(step);
+  }
+  // Rebuild the scene for a new overlay window (null = slim strip).
+  function setOverlayWindow(win) {
+    const same = (a, b) => (!a && !b) || (a && b && a.hours === b.hours && a.depth === b.depth);
+    if (same(scene.ovWin, win)) return;
+    scene.ovWin = win;
+    buildScene(); applyScene();
+  }
   function buildScene() {
     const w = Math.round(sceneWrap.clientWidth), h = Math.round(sceneWrap.clientHeight);
     if (!w || !h) return;
-    L = SM.sceneLayout(w, h);
+    // 1A.4: the inset is a slim stake strip unless the Match overlay is
+    // showing; then it widens to the round's window (scene.ovWin).
+    const ovWin = scene.ovWin;
+    L = SM.sceneLayout(w, h, { ovHours: ovWin ? ovWin.hours : 0 });
     const { skyBottom, fgTop } = L, I = L.inset, m = L.mini, D = SM.MAX_DEPTH;
+    const ovHrs = ovWin ? ovWin.hours : 0, ovDep = ovWin ? ovWin.depth : D, ovStep = ovWin ? ovWin.labelEvery : SM.LABEL_EVERY;
     sceneSvg.setAttribute('viewBox', `0 0 ${w} ${h}`);
     const dpr = Math.min(FLAKE_DPR_CAP, window.devicePixelRatio || 1); // cap: 2x screens cost 4x the pixels
     flakeCanvas.width = Math.round(w * dpr); flakeCanvas.height = Math.round(h * dpr);
@@ -1090,7 +1149,7 @@
         <circle cx="9" cy="15" r="0.6" fill="#ffffff" opacity="0.9"/><circle cx="19" cy="3" r="0.6" fill="#ffffff" opacity="0.8"/></pattern>
       <pattern id="groundSpeck" width="17" height="11" patternUnits="userSpaceOnUse">
         <circle cx="2" cy="3" r="0.6" fill="#9fb2d4" opacity="0.6"/><circle cx="11" cy="8" r="0.5" fill="#9fb2d4" opacity="0.5"/><circle cx="14" cy="2" r="0.5" fill="#ffffff" opacity="0.8"/></pattern>
-      <clipPath id="insetClip"><rect x="${I.x}" y="${I.y}" width="${I.w}" height="${I.h}" rx="9"/></clipPath>
+      <clipPath id="insetClip"><rect id="insetClipRect" x="${I.x}" y="${I.y}" width="${I.w}" height="${I.h}" rx="9"/></clipPath>
       <clipPath id="ovSnowClip"><rect x="${I.x}" y="${I.y}" width="${ox - I.x}" height="${I.h}"/><rect x="${ox + ovW}" y="${I.y}" width="${Math.max(0, I.x + I.w - ox - ovW)}" height="${I.h}"/></clipPath>`;
 
     // ── Sky, stars, moon, sun, clouds (top band) ──
@@ -1156,7 +1215,7 @@
       for (let i = 0; i < n; i++) {
         const inches = GRASS_BUCKETS[Math.floor(rng() * GRASS_BUCKETS.length)];
         const x = (i + rng() * 0.9) / n * w, yy = ry + rng() * 4 * f;
-        if (x > I.x - 6 && x < I.x + I.w + 6 && yy > I.y) continue; // hidden behind the inset anyway
+        if (x > I.x - 6 && x < I.x + SM.INSET_SLIM_W + 6 && yy > I.y) continue; // hidden behind the (slim) inset anyway
         const hPx = inches * sc;
         let d = '';
         for (let bl = 0; bl < 3; bl++) {
@@ -1195,8 +1254,8 @@
     // ── Zoom callout: the inset is a close-up of the small stake ──
     const cue = `<g opacity="0.55" stroke="#ffffff" fill="none">
       <rect x="${m.x - 9}" y="${mTop - 6}" width="18" height="${m.baseY - mTop + 10}" rx="3" stroke-width="1"/>
-      <line x1="${I.x + I.w - 2}" y1="${I.y + 2}" x2="${m.x - 9}" y2="${mTop - 6}" stroke-width="0.9" stroke-dasharray="3 3"/>
-      <line x1="${I.x + I.w - 2}" y1="${insetBottom - 2}" x2="${m.x - 9}" y2="${m.baseY + 4}" stroke-width="0.9" stroke-dasharray="3 3"/></g>`;
+      <line class="insetCue" x1="${I.x + I.w - 2}" y1="${I.y + 2}" x2="${m.x - 9}" y2="${mTop - 6}" stroke-width="0.9" stroke-dasharray="3 3"/>
+      <line class="insetCue" x1="${I.x + I.w - 2}" y1="${insetBottom - 2}" x2="${m.x - 9}" y2="${m.baseY + 4}" stroke-width="0.9" stroke-dasharray="3 3"/></g>`;
 
     // ── The measuring inset: the cutaway, close up (Section 1b) ──
     // Flat snow layer, soil strip, a little grass, and the big stake (one
@@ -1231,16 +1290,16 @@
     // Match overlay: the chosen graph at the inset's own scale — hour 0 on
     // the stake's right edge, one hour as wide as one inch is tall.
     const X = hr => ox + hr * px;
-    const yTop = I.yForDepth(D);
+    const yTop = I.yForDepth(ovDep); // the overlay covers the round's window only
     ins += `<g id="overlay" style="display:none">
       <rect x="${ox}" y="${yTop}" width="${ovW}" height="${I.groundY - yTop}" fill="#0b1020" opacity="0.3"/>
       <path id="ovFill" fill="url(#snowG)"/><path id="ovFillTex" fill="url(#snowTex)"/>
       <path id="ovEdge" fill="none" stroke="#ffffff" stroke-width="1.6"/>
       <rect id="ovSplit" x="0" y="${yTop}" width="0" height="${I.groundY - yTop}" fill="#ffffff" opacity="0.08" style="display:none"/><g id="ovGrid">`;
-    for (let hr = 0; hr <= SM.MAX_HOURS; hr++) ins += `<line x1="${X(hr)}" x2="${X(hr)}" y1="${yTop}" y2="${I.groundY}" stroke="#8ea2c8" stroke-width="0.7" opacity="${hr % SM.LABEL_EVERY === 0 ? 0.7 : 0.4}"/>`;
-    for (let inch = 0; inch <= D; inch++) ins += `<line x1="${ox}" x2="${X(SM.MAX_HOURS)}" y1="${I.yForDepth(inch)}" y2="${I.yForDepth(inch)}" stroke="#8ea2c8" stroke-width="0.7" opacity="${inch % SM.LABEL_EVERY === 0 ? 0.7 : 0.4}"/>`;
+    for (let hr = 0; hr <= ovHrs; hr++) ins += `<line x1="${X(hr)}" x2="${X(hr)}" y1="${yTop}" y2="${I.groundY}" stroke="#8ea2c8" stroke-width="0.7" opacity="${hr % ovStep === 0 ? 0.7 : 0.4}"/>`;
+    for (let inch = 0; inch <= ovDep; inch++) ins += `<line x1="${ox}" x2="${X(ovHrs)}" y1="${I.yForDepth(inch)}" y2="${I.yForDepth(inch)}" stroke="#8ea2c8" stroke-width="0.7" opacity="${inch % ovStep === 0 ? 0.7 : 0.4}"/>`;
     const lfs = Math.max(12, Math.min(16, (insetBottom - I.groundY) * 0.75));
-    for (const hr of SM.axisLabels(SM.MAX_HOURS)) {
+    for (const hr of SM.windowLabels(ovHrs, ovStep)) {
       if (hr === 0) continue; // hour 0 is the stake itself
       ins += `<text x="${X(hr)}" y="${(I.groundY + (insetBottom - I.groundY) * 0.5 + lfs * 0.35).toFixed(1)}" text-anchor="middle" font-family="Space Mono" font-size="${lfs.toFixed(1)}" font-weight="700" fill="#ffffff" stroke="#1c2541" stroke-width="2.4" stroke-linejoin="round" paint-order="stroke">${hr}</text>`;
     }
@@ -1249,9 +1308,7 @@
       <path id="ovChosen" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/>
       <path id="ovChosenDash" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-dasharray="5 4" stroke-linecap="butt"/>
       <path id="ovTrueHalo" fill="none" stroke="#1c2541" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
-      <path class="ovTruePiece" fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
-      <path class="ovTruePiece" fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
-      <path class="ovTruePiece" fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${'<path class="ovTruePiece" fill="none" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round"/>'.repeat(SM.MAX_PIECES)}
       <g id="ovDiff"></g>
       <line id="ovLink" stroke="#ffd740" stroke-width="1.5" stroke-dasharray="4 3"/>
       <circle id="ovDot" r="5.5" fill="#ffd740" stroke="#1c2541" stroke-width="1.5"/>
@@ -1272,8 +1329,8 @@
     }
     ins += `<circle id="stakeAnchor" cx="${sx}" cy="${I.groundY}" r="4" fill="#ffd740" stroke="#1c2541" stroke-width="1"/></g>`;
     // Frame + a small magnifier mark at the corner that points to the small stake.
-    ins += `<rect x="${I.x}" y="${I.y}" width="${I.w}" height="${I.h}" rx="9" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5"/>
-      <g transform="translate(${I.x + I.w - 14},${I.y + 13})" opacity="0.85"><circle r="5" fill="#1c2541" stroke="#ffffff" stroke-width="1.4"/><line x1="3.5" y1="3.5" x2="7.5" y2="7.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></g>`;
+    ins += `<rect id="insetFrame" x="${I.x}" y="${I.y}" width="${I.w}" height="${I.h}" rx="9" fill="none" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.5"/>
+      <g id="insetMag" transform="translate(${I.x + I.w - 14},${I.y + 13})" opacity="0.85"><circle r="5" fill="#1c2541" stroke="#ffffff" stroke-width="1.4"/><line x1="3.5" y1="3.5" x2="7.5" y2="7.5" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/></g>`;
 
     sceneSvg.innerHTML = `<defs>${defs}</defs>${sky}${hills}${fg}${cue}${ins}<g id="birdLayer"></g>`;
     const q = s => sceneSvg.querySelector(s);
@@ -1289,6 +1346,7 @@
       perches: [{ x: fx - tw * 0.4, y: poleTop - 4 }, { x: fx + tw * 0.4, y: poleTop - 4 }],
       birdScale: Math.max(0.7, S / 420),
       sunRise: hillsGeo.ridgeNear(w * 0.62) - sunY + sr * 1.2, // px below its high spot: behind the hills
+      insetClipRect: q('#insetClipRect'), insetFrame: q('#insetFrame'), insetMag: q('#insetMag'), insetCues: sceneSvg.querySelectorAll('.insetCue'),
       ov: q('#overlay'), ovFill: q('#ovFill'), ovFillTex: q('#ovFillTex'), ovEdge: q('#ovEdge'), ovSplit: q('#ovSplit'),
       ovChosen: q('#ovChosen'), ovChosenHalo: q('#ovChosenHalo'), ovChosenDash: q('#ovChosenDash'), ovTrueHalo: q('#ovTrueHalo'),
       ovTruePieces: Array.from(sceneSvg.querySelectorAll('.ovTruePiece')), ovDiff: q('#ovDiff'), ovPins: q('#ovPins'), ovHit: q('#ovHit'),
@@ -1298,6 +1356,9 @@
       fieldSnow: q('#fieldSnow'), fieldSnowRect: q('#fieldSnow rect'), miniSnow: q('#miniSnow'), tuftCount,
     };
     geom = null;
+    // 1A.4: animate the inset between slim and wide (instant with reduced motion).
+    if (insetShownW && Math.abs(insetShownW - I.w) > 0.5 && !prefersReducedMotion) animateInsetWidth(insetShownW, I.w);
+    insetShownW = I.w;
     applyScene();
     refreshLinkLine();
   }
@@ -1319,7 +1380,12 @@
     el.grass.setAttribute('stroke', P.grass); el.insetGrass.setAttribute('stroke', P.grass);
     // The inset's backdrop is the near field, a little darker, so the white
     // snow top always reads against it.
-    [mixHex(P.yard1, '#0b1020', 0.25), mixHex(P.yard1, '#0b1020', 0.1)].forEach((c, i) => el.insetStops[i].setAttribute('stop-color', c));
+    // 1A.4: by day it is lightened toward the sky so the inset doesn't read
+    // as a heavy dark block (the snow's dark rim keeps its top edge visible).
+    const insetCols = scene.type === 'day'
+      ? [mixHex(P.yard1, P.sky1, 0.42), mixHex(P.yard1, P.sky1, 0.3)]
+      : [mixHex(P.yard1, '#0b1020', 0.25), mixHex(P.yard1, '#0b1020', 0.1)];
+    insetCols.forEach((c, i) => el.insetStops[i].setAttribute('stop-color', c));
     // Snow on the open ground: dim blue-white at night, brighter with the sun.
     el.fieldSnowRect.setAttribute('fill', scene.type === 'night' ? mixHex('#b9c4dc', '#f2f6fc', sun) : '#eef3fa');
     const night = scene.type === 'night';
@@ -1438,7 +1504,7 @@
       if (sp.t0 >= tDraw && !(sp.t0 === 0 && tDraw === 0)) { path.setAttribute('d', ''); return; }
       const end = Math.min(sp.t1, tDraw);
       const d = end > sp.t0 ? `M ${P(sp.t0, truth)} L ${P(end, truth)}` : '';
-      path.setAttribute('d', d); path.setAttribute('stroke', SM.PIECE_COLORS.scene[i % 3]);
+      path.setAttribute('d', d); path.setAttribute('stroke', SM.PIECE_COLORS.scene[i % SM.MAX_PIECES]);
       halo += d + ' ';
     });
     el.ovTrueHalo.setAttribute('d', halo);
@@ -1448,7 +1514,7 @@
     let marks = '';
     if (df && (df.kind === 'slope' || df.kind === 'shape')) {
       const x0 = df.truth.t0, d0 = df.truth.d0;
-      for (const [p, color] of [[df.mine, '#ffffff'], [df.truth, SM.PIECE_COLORS.scene[df.pieceIndex % 3]]]) {
+      for (const [p, color] of [[df.mine, '#ffffff'], [df.truth, SM.PIECE_COLORS.scene[df.pieceIndex % SM.MAX_PIECES]]]) {
         const xr = X(x0 + p.run), yb = Y(d0), yt = Y(d0 + p.rise);
         marks += `<line x1="${X(x0)}" x2="${xr}" y1="${yb}" y2="${yb}" stroke="#1c2541" stroke-width="5"/><line x1="${X(x0)}" x2="${xr}" y1="${yb}" y2="${yb}" stroke="${runBlue}" stroke-width="2.6" stroke-dasharray="5 3"/>`;
         if (p.rise) marks += `<line x1="${xr}" x2="${xr}" y1="${yb}" y2="${yt}" stroke="#1c2541" stroke-width="5"/><line x1="${xr}" x2="${xr}" y1="${yb}" y2="${yt}" stroke="${riseOrange}" stroke-width="2.6" stroke-dasharray="5 3"/>`;
@@ -1463,7 +1529,7 @@
     }
     if (df && df.kind === 'length') {
       marks += `<circle cx="${X(df.mine.end)}" cy="${Y(SM.depthAt(chosenF, df.mine.end))}" r="7" fill="none" stroke="#ffffff" stroke-width="2.5"/>`;
-      marks += `<circle cx="${X(df.truth.end)}" cy="${Y(SM.depthAt(truth, df.truth.end))}" r="7" fill="none" stroke="${SM.PIECE_COLORS.scene[df.pieceIndex % 3]}" stroke-width="3"/>`;
+      marks += `<circle cx="${X(df.truth.end)}" cy="${Y(SM.depthAt(truth, df.truth.end))}" r="7" fill="none" stroke="${SM.PIECE_COLORS.scene[df.pieceIndex % SM.MAX_PIECES]}" stroke-width="3"/>`;
     }
     el.ovDiff.innerHTML = marks;
 
@@ -1990,6 +2056,27 @@
     el.classList.toggle('colored', !!colored);
     el.classList.remove('tracing');
   }
+  // 1A.4, Section 3: the challenge story is as LARGE as fits. It starts at
+  // STORY_FS_MAX and steps down as the story gets longer, never below
+  // STORY_FS_FLOOR_K x the base story size, until it takes no more than
+  // STORY_MAX_SHARE of the left pane's height.
+  const STORY_FS_MAX = 36, STORY_FS_FLOOR_K = 1.15;
+  const STORY_MAX_SHARE = { match: 0.36, draw: 0.3, readsnow: 0.3, avgrate: 0.3 };
+  function fitChallengeStory() {
+    const share = STORY_MAX_SHARE[mode];
+    if (!share || !challengeStory.offsetParent) return;
+    const pane = document.getElementById('graphPane').clientHeight;
+    const base = Math.min(24, Math.max(16.8, innerWidth * 0.0155)); // the .story-banner clamp
+    const floor = Math.round(base * STORY_FS_FLOOR_K);
+    let fs = STORY_FS_MAX;
+    for (; fs > floor; fs--) {
+      challengeStory.style.fontSize = fs + 'px';
+      if (challengeStory.offsetHeight <= pane * share) break;
+    }
+    challengeStory.style.fontSize = fs + 'px';
+    challengeStory.dataset.fs = fs;
+  }
+  window.addEventListener('resize', () => requestAnimationFrame(fitChallengeStory));
   // While the dot is mid-story, emphasize the piece it is in.
   function markStoryPiece(el, forecast, t) {
     if (!el || !forecast || !el.classList.contains('colored')) return;
@@ -2037,6 +2124,8 @@
   }
   function renderExplorerAtRest() {
     stopPlayback();
+    setChartWindow(FULL_WINDOW);
+    setOverlayWindow(null);
     playbackHour = 0;
     clearPins();
     const forecast = currentExplorerForecast();
@@ -2229,26 +2318,30 @@
   const showResultBtn = document.getElementById('showResultBtn');
   let currentMatchItem = null;
 
-  // Small choice graph: MAX_HOURS x MAX_DEPTH units, every unit MG.U wide
-  // AND tall (unit squares). Margins hold the tick numbers (trimmed in
-  // 1A.3 so the tiles can be bigger with the story above them).
+  // Small choice graph: the round's window (1A.4: SM.fitWindow over all
+  // four graphs, so they stay comparable), every unit MG.U wide AND tall
+  // (unit squares). Margins hold the tick numbers. The tiles scale as a
+  // whole, so the numbers grow with the cells.
   const MG = { U: 16, L: 24, R: 5, T: 8, B: 20 };
-  const MG_W = MG.L + SM.MAX_HOURS * MG.U + MG.R, MG_H = MG.T + SM.MAX_DEPTH * MG.U + MG.B;
+  const MATCH_CELL_MAX = 36; // px: a short forecast doesn't get giant squares
+  let mgWin = FULL_WINDOW;
+  const mgW = () => MG.L + mgWin.hours * MG.U + MG.R, mgH = () => MG.T + mgWin.depth * MG.U + MG.B;
   function miniGraphSvg(points) {
+    const W = mgWin, H = W.hours, D = W.depth;
     const sx = x => MG.L + x * MG.U;
-    const sy = y => MG.T + (SM.MAX_DEPTH - y) * MG.U;
-    const xl = new Set(SM.axisLabels(SM.MAX_HOURS)), yl = new Set(SM.axisLabels(SM.MAX_DEPTH));
+    const sy = y => MG.T + (D - y) * MG.U;
+    const xl = new Set(SM.windowLabels(H, winX(W))), yl = new Set(SM.windowLabels(D, winY(W)));
     let grid = '';
-    for (let v = 0; v <= SM.MAX_HOURS; v++) {
-      grid += `<line x1="${sx(v)}" y1="${sy(0)}" x2="${sx(v)}" y2="${sy(SM.MAX_DEPTH)}" stroke="var(--muted)" stroke-width="0.7" opacity="${xl.has(v) ? 0.55 : 0.24}"/>`;
+    for (let v = 0; v <= H; v++) {
+      grid += `<line x1="${sx(v)}" y1="${sy(0)}" x2="${sx(v)}" y2="${sy(D)}" stroke="var(--muted)" stroke-width="0.7" opacity="${xl.has(v) ? 0.55 : 0.24}"/>`;
       if (xl.has(v)) grid += `<text x="${sx(v)}" y="${sy(0) + 15}" text-anchor="middle" font-family="Space Mono" font-size="12" fill="var(--muted)">${v}</text>`;
     }
-    for (let v = 0; v <= SM.MAX_DEPTH; v++) {
-      grid += `<line x1="${sx(0)}" y1="${sy(v)}" x2="${sx(SM.MAX_HOURS)}" y2="${sy(v)}" stroke="var(--muted)" stroke-width="0.7" opacity="${yl.has(v) ? 0.55 : 0.24}"/>`;
+    for (let v = 0; v <= D; v++) {
+      grid += `<line x1="${sx(0)}" y1="${sy(v)}" x2="${sx(H)}" y2="${sy(v)}" stroke="var(--muted)" stroke-width="0.7" opacity="${yl.has(v) ? 0.55 : 0.24}"/>`;
       if (yl.has(v)) grid += `<text x="${MG.L - 4}" y="${sy(v) + 4.5}" text-anchor="end" font-family="Space Mono" font-size="12" fill="var(--muted)">${v}</text>`;
     }
     const path = points.map((p, i) => (i ? 'L' : 'M') + sx(p.t) + ',' + sy(p.d)).join(' ');
-    return `<svg viewBox="0 0 ${MG_W} ${MG_H}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${grid}
+    return `<svg viewBox="0 0 ${mgW()} ${mgH()}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${grid}
       <path d="${path}" fill="none" stroke="var(--text)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
   }
 
@@ -2264,9 +2357,10 @@
     if (!box.width || !box.height) return;
     const gap = 12;
     const H = compact ? MATCH_STRIP_H : box.height;
+    const MG_W = mgW(), MG_H = mgH();
     const fits = [{ cols: 4, rows: 1, name: '1x4' }, { cols: 2, rows: 2, name: '2x2' }].map(c => {
       const cw = (box.width - gap * (c.cols - 1)) / c.cols, ch = (H - gap * (c.rows - 1)) / c.rows;
-      const s = Math.min((cw - CHOICE_CHROME) / MG_W, (ch - CHOICE_CHROME) / MG_H);
+      const s = Math.min((cw - CHOICE_CHROME) / MG_W, (ch - CHOICE_CHROME) / MG_H, compact ? 1e9 : MATCH_CELL_MAX / MG.U);
       return Object.assign(c, { s, cellPx: s * MG.U });
     });
     const forced = fits.find(c => c.name === URLP.tile);
@@ -2321,7 +2415,7 @@
     for (let tries = 0; tries < 40 && !item; tries++) {
       roundSeed = (seed != null ? seed * 101 + tries : (Date.now() ^ (Math.random() * 1e9) ^ tries)) >>> 0;
       const rng = SM.makeRng(roundSeed);
-      const forecast = SM.generateForecast(rng, { numSegments: currentLevel() });
+      const forecast = SM.generateForecast(rng, { numSegments: SM.piecesForLevel(currentLevel()) });
       const key = SM.pointsKey(SM.forecastPoints(forecast));
       if (seed == null && SM.wasLastItem(key, 'match')) continue;
       item = SM.buildMatchItem(rng, forecast, 3);
@@ -2329,8 +2423,13 @@
     }
     if (!item) { challengeStory.textContent = 'Could not build a round — try again.'; return; }
     currentMatchItem = item;
+    // 1A.4: one window for all four tiles (and the overlay after the pick).
+    item.win = SM.fitWindow(item.choices.map(c => c.forecast));
+    mgWin = item.win;
+    setOverlayWindow(null); // the slim stake strip until the pick
     // The story stays plain until the pick (colors would hint at the pieces).
     renderStory(challengeStory, item.correct, false);
+    fitChallengeStory();
     // Day or night, tied to the round's seed (?scene= forces it).
     scene.type = URLP.scene || SM.sceneTypeFor(roundSeed);
     // Leak rule: before a pick the scene shows the story's true starting
@@ -2375,6 +2474,7 @@
     // The story takes its piece colors now.
     challengeStory.classList.add('colored');
     scene.overlay = { chosen: choice, truth, diff: SM.describeDifference(choice.forecast, truth), revealAll: false };
+    setOverlayWindow(currentMatchItem.win); // the inset widens to the round's window
     slideCardToScene(card, from);
     setPlaybackEnabled(true);
     setTimeline(SM.forecastTotalHours(truth), false);
@@ -2475,7 +2575,7 @@
     for (let tries = 0; tries < 40 && !item; tries++) {
       roundSeed = (seed != null ? seed * 101 + tries : (Date.now() ^ (Math.random() * 1e9) ^ tries)) >>> 0;
       const rng = SM.makeRng(roundSeed);
-      const forecast = SM.generateForecast(rng, { numSegments: currentLevel() });
+      const forecast = SM.generateForecast(rng, { numSegments: SM.piecesForLevel(currentLevel()) });
       const key = SM.pointsKey(SM.forecastPoints(forecast));
       if (seed == null && SM.wasLastItem(key, 'story')) continue;
       item = SM.buildStoryItem(rng, forecast, 3);
@@ -2484,6 +2584,10 @@
     if (!item) { storyCardsEl.textContent = 'Could not build a round — try again.'; return; }
     storyItem = item;
     scene.type = URLP.scene || SM.sceneTypeFor(roundSeed);
+    // 1A.4: the window covers the given graph AND all four story graphs,
+    // so the chosen story's colored line always fits.
+    setChartWindow(SM.fitWindow(item.choices.map(c => c.forecast)));
+    setOverlayWindow(null);
     // The given graph: plain ink, no colors or steps. Hover works.
     Object.assign(chartView, { main: SM.forecastPoints(item.correct), trace: null, fill: null, traceAll: false, steps: null, hover: item.correct, markers: [], diffSteps: null, preview: null });
     playbackHour = 0;
@@ -2610,16 +2714,21 @@
     drawSeedPending = false;
     for (let tries = 0; tries < 40 && !f; tries++) {
       roundSeed = (seed != null ? seed * 101 + tries : (Date.now() ^ (Math.random() * 1e9) ^ tries)) >>> 0;
-      const cand = SM.generateForecast(SM.makeRng(roundSeed), { numSegments: currentLevel() });
+      const cand = SM.generateForecast(SM.makeRng(roundSeed), { numSegments: SM.piecesForLevel(currentLevel()) });
       const key = SM.pointsKey(SM.forecastPoints(cand));
       if (seed == null && SM.wasLastItem(key, 'draw')) continue;
       f = cand; SM.rememberLastItem(key, 'draw');
     }
     drawItem = f;
     scene.overlay = null;
+    // 1A.4: x = the story's hours (the story says them); y stays at the
+    // full MAX_DEPTH so the window doesn't leak the peak.
+    setChartWindow(SM.fitWindow([f], { fullDepth: true }));
+    setOverlayWindow(null);
     scene.type = URLP.scene || SM.sceneTypeFor(roundSeed);
     // The story, colored by piece from the start; each piece is a button.
     renderStory(challengeStory, f, true);
+    fitChallengeStory();
     challengeStory.querySelectorAll('.story-piece').forEach(sp => {
       sp.setAttribute('role', 'button'); sp.tabIndex = 0;
       sp.onclick = () => drawPieceClicked(+sp.dataset.piece);
@@ -2805,16 +2914,21 @@
     if (sentence) html += `<p>${esc(sentence)}</p>`;
     if (diff) {
       const lines = SM.differenceLines(diff, who);
-      const truthColor = cssVar(`--piece-${((diff.pieceIndex || 0) % 3) + 1}`);
+      // 1A.4, Section 2.1: the swatches match the plot. SM.panelColors says
+      // which side is the colored line in this mode (Match the Story: the
+      // student's STORY is colored and the given graph is ink).
+      const pieceCol = cssVar(`--piece-${((diff.pieceIndex || 0) % SM.MAX_PIECES) + 1}`);
+      const pc = SM.panelColors(mode);
       const ink = 'var(--text)';
+      const mineColor = pc.mine === 'piece' ? pieceCol : ink, truthColor = pc.truth === 'piece' ? pieceCol : ink;
       let figs;
-      if (diff.kind === 'start') figs = [startSvg(diff.mine.start, ink, narrow ? 60 : 120), startSvg(diff.truth.start, truthColor, narrow ? 60 : 120)];
-      else if (diff.kind === 'length') figs = [lengthSvg(diff.mine, ink), lengthSvg(diff.truth, truthColor)];
+      if (diff.kind === 'start') figs = [startSvg(diff.mine.start, mineColor, narrow ? 60 : 120), startSvg(diff.truth.start, truthColor, narrow ? 60 : 120)];
+      else if (diff.kind === 'length') figs = [lengthSvg(diff.mine, mineColor), lengthSvg(diff.truth, truthColor)];
       else {
         const unit = Math.max(9, Math.min(narrow ? 20 : 28, (narrow ? 66 : 104) / Math.max(diff.mine.run, diff.truth.run, Math.abs(diff.mine.rise), Math.abs(diff.truth.rise), 1)));
-        figs = [staircaseSvg(diff.mine, ink, unit), staircaseSvg(diff.truth, truthColor, unit)];
+        figs = [staircaseSvg(diff.mine, mineColor, unit), staircaseSvg(diff.truth, truthColor, unit)];
       }
-      html += `<div class="vp-sides">
+      html += `<div class="vp-sides" data-mine-color="${pc.mine}" data-truth-color="${pc.truth}">
         <div class="vp-side">${figs[0]}<p><b>${esc(who.mine)}</b>${esc(lines[0].replace(who.mine + ': ', '').replace(who.mine + ' ', ''))}</p></div>
         <div class="vp-side">${figs[1]}<p><b>${esc(who.truth)}</b>${esc(lines[1].replace(who.truth + ': ', '').replace(who.truth + ' ', ''))}</p></div>
       </div>`;
@@ -2822,7 +2936,7 @@
     const r = result;
     let extra = '';
     if (r && r.earnedNewMedal) extra += ` New medal: ${MEDAL_NAMES[r.newMedal]}!`;
-    if (r && r.leveledUp) extra += ` Level up! Next forecasts have ${currentLevel()} pieces.`;
+    if (r && r.leveledUp) extra += ` Level up! Next forecasts have ${SM.piecesForLevel(currentLevel())} pieces.`;
     else if (r && right && currentLevel() < SM.MAX_LEVEL) extra += ` ${SM.LEVEL_UP_STREAK - SM.getScoreState(mode).levelProgress} more in a row for Level ${currentLevel() + 1}.`;
     if (extra) html += `<p class="vp-note">${esc(extra.trim())}</p>`;
     verdictPanel.innerHTML = html;

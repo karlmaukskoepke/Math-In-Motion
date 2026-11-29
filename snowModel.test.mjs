@@ -105,19 +105,37 @@ for (const { name, model: M } of SCALES) {
     `peak >= ${+(M.PEAK_TARGET * D).toFixed(1)} in: L1 snow ${pct(peakStats[1])}%, L2 ${pct(peakStats[2])}%, L3 ${pct(peakStats[3])}%; ` +
     `fast rate in ${(100 * fastRounds / SEEDS).toFixed(0)}% of rounds.`);
 
-  // Every level can produce rounds with its number of pieces.
+  // 1A.4 ladder: Level N = LEVEL_PIECES[N] pieces (2, 3, 4, 5). Every
+  // level makes rounds; distractors keep their rules at every level.
   const levelRates = [];
+  if (M.MAX_LEVEL !== 4 || [1, 2, 3, 4].map(M.piecesForLevel).join() !== '2,3,4,5') fail(`[${name}] ladder should be 2,3,4,5 pieces over 4 levels`);
   for (let level = 1; level <= M.MAX_LEVEL; level++) {
     let built = 0;
-    for (let seed = 1; seed <= 1000; seed++) {
+    const n = M.piecesForLevel(level);
+    for (let seed = 1; seed <= SEEDS; seed++) {
       const rng = M.makeRng(seed * 7 + level);
-      const f = M.generateForecast(rng, { numSegments: level });
-      if (f.segments.length !== level) fail(`[${name}] level ${level}: forecast has ${f.segments.length} pieces`);
-      if (M.buildMatchItem(rng, f, 3)) built++;
+      let f;
+      try { f = M.generateForecast(rng, { numSegments: n }); } catch (e) { fail(`[${name}] level ${level}: generator threw`); continue; }
+      if (f.segments.length !== n) fail(`[${name}] level ${level}: forecast has ${f.segments.length} pieces`);
+      const pts = M.forecastPoints(f);
+      if (!M.isPlausibleGraph(pts)) fail(`[${name}] level ${level}: forecast off the grid or out of range`);
+      for (let i = 1; i < f.segments.length; i++) {
+        const a = f.segments[i - 1], b = f.segments[i];
+        if (Math.abs(M.segmentRate(a) - M.segmentRate(b)) < 1e-9) fail(`[${name}] level ${level}: two neighbouring pieces with the same slope`);
+      }
+      if (n === 2 && f.segments.every(s => s.weather === 'cloudy')) fail(`[${name}] level 1: two flat pieces`);
+      const item = M.buildMatchItem(rng, f, 3);
+      if (!item) continue;
+      built++;
+      for (const c of item.choices) {
+        if (!M.isPlausibleGraph(c.points)) fail(`[${name}] level ${level}: a distractor has invalid depths`);
+        if (c.points[c.points.length - 1].t !== pts[pts.length - 1].t) fail(`[${name}] level ${level}: a distractor ends at another hour`);
+      }
+      if (new Set(item.choices.map(c => M.pointsKey(c.points))).size !== 4) fail(`[${name}] level ${level}: two choices draw the same graph`);
     }
     // The page tries up to 40 forecasts per round, so 40% is far more than enough.
-    if (built < 400) fail(`[${name}] level ${level}: only ${built}/1000 forecasts produced a round`);
-    levelRates.push(`L${level} ${(built / 10).toFixed(0)}%`);
+    if (built < 0.4 * SEEDS) fail(`[${name}] level ${level}: only ${built}/${SEEDS} forecasts produced a round`);
+    levelRates.push(`L${level} (${n} pieces) ${(100 * built / SEEDS).toFixed(0)}%`);
   }
   console.log(`[${name}] rounds possible per forecast: ${levelRates.join(', ')}`);
 
@@ -130,8 +148,9 @@ for (const { name, model: M } of SCALES) {
   // — the small stake in the grass at MINI_PX_PER_INCH, the measuring
   // inset at PX_PER_INCH (16, or less only if the scene is too short).
   // The snow top at every whole and half hour sits on the right mark.
-  for (const [w, h] of [[491, 403], [520, 556], [400, 360], [300, 600]]) {
-    const L = M.sceneLayout(w, h), I = L.inset, m = L.mini;
+  for (const [w, h, ovHours] of [[491, 403, 0], [520, 556, 0], [400, 360, 0], [300, 600, 0], [491, 403, H], [450, 520, 8]]) {
+    const L = M.sceneLayout(w, h, { ovHours }), I = L.inset, m = L.mini;
+    if (!ovHours && Math.abs(I.w - M.INSET_SLIM_W) > 1e-9) fail(`[${name}] the slim inset should be ${M.INSET_SLIM_W} px wide (got ${I.w})`);
     for (const d of [0, 3, 8, D]) {
       if (!close(m.yForDepth(d), m.baseY - d * M.MINI_PX_PER_INCH)) fail(`[${name}] small stake mark ${d} off its scale`);
       if (!close(I.yForDepth(d), I.groundY - d * I.pxPerInch)) fail(`[${name}] inset mark ${d} off its scale`);
@@ -141,7 +160,8 @@ for (const { name, model: M } of SCALES) {
     if (I.y < 0 || I.x + I.w > w) fail(`[${name}] inset doesn't fit in ${w}x${h}`);
     if (m.x < I.x + I.w) fail(`[${name}] the small stake is under the inset`);
     if (m.yForDepth(D) < L.fgTop) fail(`[${name}] the small stake's top rises past the horizon`);
-    if (!close(I.ovW, H * I.pxPerInch)) fail(`[${name}] overlay width should be MAX_HOURS x PX_PER_INCH`);
+    if (!close(I.ovW, ovHours * I.pxPerInch)) fail(`[${name}] overlay width should be its hours x PX_PER_INCH`);
+    if (ovHours && I.ovX0 + I.ovW > I.x + I.w) fail(`[${name}] the overlay doesn't fit in the widened inset`);
     for (let seed = 1; seed <= 100; seed++) {
       const f = M.generateForecast(M.makeRng(seed));
       for (let t = 0; t <= M.forecastTotalHours(f); t += 0.5) {
@@ -350,10 +370,10 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     return -1;
   };
   const kinds = {};
-  for (const lvl of [1, 2, 3]) {
+  for (const lvl of [1, 2, 3, 4]) {
     for (let seed = 1; seed <= SEEDS; seed++) {
       const rng = SnowModel.makeRng(seed * 7 + lvl);
-      const f = SnowModel.generateForecast(rng, { numSegments: lvl });
+      const f = SnowModel.generateForecast(rng, { numSegments: SnowModel.piecesForLevel(lvl) });
       const item = SnowModel.buildMatchItem(rng, f, 3);
       if (!item) continue;
       for (const c of item.choices) {
@@ -411,7 +431,9 @@ for (let seed = 1; seed <= SEEDS; seed++) {
 // protanopia / deuteranopia simulation (Machado 2009, severity 1).
 {
   const S = SnowModel;
-  for (let i = 0; i < S.MAX_SEGMENTS; i++) if (S.pieceColorVar(i) !== `--piece-${i + 1}`) fail(`piece ${i} should map to --piece-${i + 1}`);
+  for (let i = 0; i < S.MAX_PIECES; i++) if (S.pieceColorVar(i) !== `--piece-${i + 1}`) fail(`piece ${i} should map to --piece-${i + 1}`);
+  for (const k of ['dark', 'light', 'scene']) if (S.PIECE_COLORS[k].length < S.MAX_PIECES) fail(`PIECE_COLORS.${k} needs ${S.MAX_PIECES} colors`);
+  if (S.PIECE_COLOR_NAMES.length < S.MAX_PIECES) fail('every piece color needs a name');
   const lin = c => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const gam = c => { c = Math.max(0, Math.min(1, c)); return 255 * (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055); };
   const hx = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -442,12 +464,19 @@ for (let seed = 1; seed <= SEEDS; seed++) {
     });
     for (const k of ['normal', 'deutan', 'protan']) {
       const s = P.map(c => sim(hx(c), k));
+      // 1A.4: with five colors, every pair stays apart in normal vision and
+      // the first three stay apart under CVD; under CVD, NEIGHBOURING pieces
+      // (the ones that meet at a corner) must stay apart too.
+      let allPairs = 1e9, nbr = 1e9;
+      for (let i = 0; i < s.length; i++) for (let j = i + 1; j < s.length; j++) { allPairs = Math.min(allPairs, dE(s[i], s[j])); if (j === i + 1) nbr = Math.min(nbr, dE(s[i], s[j])); }
       const trio = Math.min(dE(s[0], s[1]), dE(s[0], s[2]), dE(s[1], s[2]));
-      if (trio < 20) fail(`piece colors (${theme}, ${k}): two pieces too close (ΔE ${trio.toFixed(0)} < 20)`);
+      if (trio < 20) fail(`piece colors (${theme}, ${k}): two of the first three pieces too close (ΔE ${trio.toFixed(0)} < 20)`);
+      if (nbr < 20) fail(`piece colors (${theme}, ${k}): neighbouring pieces too close (ΔE ${nbr.toFixed(0)} < 20)`);
+      if (k === 'normal' && allPairs < 20) fail(`piece colors (${theme}): two pieces too close in normal vision (ΔE ${allPairs.toFixed(0)})`);
       const rise = Math.min(...P.map(c => dE(sim(hx(c), k), sim(hx(T.steps.rise), k))));
       const run = Math.min(...P.map(c => dE(sim(hx(c), k), sim(hx(T.steps.run), k))));
       if (rise < 12) fail(`piece colors (${theme}, ${k}): too close to the rise orange (ΔE ${rise.toFixed(0)})`);
-      report.push(`${theme}/${k}: pieces ≥${trio.toFixed(0)}, vs rise ${rise.toFixed(0)}, vs run line ${run.toFixed(0)}`);
+      report.push(`${theme}/${k}: first three ≥${trio.toFixed(0)}, neighbours ≥${nbr.toFixed(0)}, any two ≥${allPairs.toFixed(0)}, vs rise ${rise.toFixed(0)}, vs run line ${run.toFixed(0)}`);
     }
   }
   console.log('piece colors (CIELAB ΔE; ≥20 reads as different):\n  ' + report.join('\n  '));
@@ -498,14 +527,17 @@ for (let seed = 1; seed <= SEEDS; seed++) {
 for (const { name, model: M } of SCALES) {
   const intents = {};
   let built = 0, tried = 0;
-  for (const lvl of [1, 2, 3]) {
+  const storyLevels = {};
+  for (const level of [1, 2, 3, 4]) {
+    const lvl = M.piecesForLevel(level);
+    let lvlBuilt = 0;
     for (let seed = 1; seed <= SEEDS; seed++) {
       const rng = M.makeRng(seed * 13 + lvl);
       const f = M.generateForecast(rng, { numSegments: lvl });
       tried++;
       const item = M.buildStoryItem(rng, f, 3);
       if (!item) continue;
-      built++;
+      built++; lvlBuilt++;
       const ch = item.choices;
       if (ch.length !== 4) fail(`[${name}] story: ${ch.length} options`);
       if (ch.filter(c => c.isCorrect).length !== 1) fail(`[${name}] story: not exactly one correct`);
@@ -528,13 +560,14 @@ for (const { name, model: M } of SCALES) {
         if (c.forecast.segments.some((s, i) => s.hours !== f.segments[i].hours)) lengthDiffs++;
       }
       const pureStart = item.mainIntent === 'readStart';
-      if (pureStart && lvl > 1) fail(`[${name}] story: a start-only round at level ${lvl}`);
+      if (pureStart && level > 1) fail(`[${name}] story: a start-only round at level ${level}`);
       if (!pureStart && startDiffs > 1) fail(`[${name}] story: ${startDiffs} options with a different start (max 1)`);
       if (lengthDiffs > 1) fail(`[${name}] story: ${lengthDiffs} options with different piece lengths (max 1)`);
-      if (lvl === 1 && lengthDiffs) fail(`[${name}] story: a length change at level 1`);
     }
+    storyLevels[`L${level}`] = `${(100 * lvlBuilt / SEEDS).toFixed(0)}%`;
+    if (lvlBuilt < 0.4 * SEEDS) fail(`[${name}] story level ${level}: only ${lvlBuilt}/${SEEDS} built`);
   }
-  console.log(`[${name}] Match the Story built for ${(built / tried * 100).toFixed(0)}% of forecasts; distractor intents: ${JSON.stringify(intents)}`);
+  console.log(`[${name}] Match the Story built for ${(built / tried * 100).toFixed(0)}% of forecasts (${JSON.stringify(storyLevels)}); distractor intents: ${JSON.stringify(intents)}`);
 }
 
 // gradeDrawing and the piece-by-piece drawing (1A.3, Section 7; spec 6d).
@@ -591,6 +624,46 @@ for (const { name, model: M } of SCALES) {
   if (st.points.length !== 2) fail('drawStep: undo removes the last piece');
   step({ type: 'clear' });
   if (st.points.length) fail('drawStep: clear empties the drawing');
+}
+
+// ══════════════════════════════════════════════════════════════
+// 1A.4 checks: fitWindow and the difference panel colors
+// ══════════════════════════════════════════════════════════════
+for (const { name, model: M } of SCALES) {
+  const sizes = {};
+  for (let level = 1; level <= M.MAX_LEVEL; level++) {
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const rng = M.makeRng(seed * 31 + level);
+      const f = M.generateForecast(rng, { numSegments: M.piecesForLevel(level) });
+      const item = M.buildMatchItem(rng, f, 3);
+      if (!item) continue;
+      const fs = item.choices.map(c => c.forecast);
+      const w = M.fitWindow(fs);
+      // Same window for all four tiles (one call over all four) and it
+      // contains every point of every graph.
+      for (const c of item.choices) for (const p of c.points) if (p.t > w.hours || p.d > w.depth || p.t < 0 || p.d < 0) fail(`[${name}] fitWindow: point (${p.t}, ${p.d}) outside ${w.hours}x${w.depth}`);
+      if (w.depth < Math.min(M.FIT_MIN_DEPTH, M.MAX_DEPTH) || w.depth > M.MAX_DEPTH) fail(`[${name}] fitWindow: depth ${w.depth} out of [${M.FIT_MIN_DEPTH}, ${M.MAX_DEPTH}]`);
+      const peak = Math.max(...item.choices.flatMap(c => c.points.map(p => p.d)));
+      if (w.depth < Math.min(M.MAX_DEPTH, Math.max(M.FIT_MIN_DEPTH, Math.ceil(peak + M.FIT_MARGIN)))) fail(`[${name}] fitWindow: no margin above the peak`);
+      if (w.hours !== M.forecastTotalHours(f)) fail(`[${name}] fitWindow: hours ${w.hours} should be the round's total ${M.forecastTotalHours(f)}`);
+      for (const max of [w.hours, w.depth]) if (M.windowLabels(max, w.labelEvery).length > M.FIT_MAX_LABELS) fail(`[${name}] fitWindow: more than ${M.FIT_MAX_LABELS} labels on an axis`);
+      if (![1, 2, 3].includes(w.labelEvery)) fail(`[${name}] fitWindow: label step ${w.labelEvery}`);
+      sizes[`${w.hours}x${w.depth}`] = (sizes[`${w.hours}x${w.depth}`] || 0) + 1;
+    }
+  }
+  const tiny = M.fitWindow([{ start: 1, segments: [{ weather: 'cloudy', hours: 2 }] }]);
+  if (tiny.depth !== Math.min(M.MAX_DEPTH, M.FIT_MIN_DEPTH) || tiny.hours !== 2) fail(`[${name}] fitWindow: a tiny graph should get the minimum window`);
+  const full = M.fitWindow([{ start: 1, segments: [{ weather: 'cloudy', hours: 5 }] }], { fullDepth: true });
+  if (full.depth !== M.MAX_DEPTH || full.hours !== 5) fail(`[${name}] fitWindow: fullDepth should keep y at MAX_DEPTH`);
+  const common = Object.entries(sizes).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([k, v]) => `${k}:${v}`).join(' ');
+  console.log(`[${name}] fitWindow (Match, all levels) most common windows: ${common}`);
+}
+{
+  const S = SnowModel;
+  const m = S.panelColors('match'), st = S.panelColors('story'), d = S.panelColors('draw');
+  if (m.mine !== 'ink' || m.truth !== 'piece') fail('panel colors: Match the Forecast = your graph ink, the story colored');
+  if (st.mine !== 'piece' || st.truth !== 'ink') fail('panel colors: Match the Story = your story colored, the graph ink');
+  if (d.mine !== 'ink' || d.truth !== 'piece') fail('panel colors: Draw = your drawing ink, the story colored');
 }
 
 const repeated = Object.entries(failCounts).filter(([, n]) => n > 3);

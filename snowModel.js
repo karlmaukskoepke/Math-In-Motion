@@ -47,6 +47,9 @@
   const INSET_PAD = { top: 12, left: 30, right: 8, bottom: 22 }; // left = stake numbers; bottom = soil strip + hour labels
   const INSET_STAKE_W = 8;
   const INSET_MAX_H_SHARE = 0.85;
+  // 1A.4, Section 2.2: the inset is a SLIM stake strip (this wide) in
+  // Explorer and before a pick; it widens only to fit the Match overlay.
+  const INSET_SLIM_W = 90;
   const GROUND_STRIP = 0.05;      // (unused by the landscape; kept for older callers)
   // Sky changes (sunrise, clouds rolling in) ease over this many hours,
   // centred on the boundary between two pieces.
@@ -63,7 +66,17 @@
   const MELT_RATES = [
     [-1, 1], [-2, 1], [-3, 1],
   ];
+  // MAX_SEGMENTS = the most pieces EXPLORER's builder allows (1A.4: stays 3).
+  // MAX_PIECES   = the most pieces a generated challenge forecast can have.
   const MAX_SEGMENTS = 3;
+  const MAX_PIECES = 5;
+  // 1A.4, Section 3: the challenge ladder. Level N -> LEVEL_PIECES[N] pieces.
+  const LEVEL_PIECES = [null, 2, 3, 4, 5];
+  const piecesForLevel = lvl => LEVEL_PIECES[Math.max(1, Math.min(LEVEL_PIECES.length - 1, lvl | 0))];
+  // At 4+ pieces the hours get tight (5 pieces in MAX_HOURS), so the
+  // generator favors rates whose run is short (1 or 2 hours) this often.
+  const SHORT_RUN_SHARE = 0.8;
+  const SHORT_RUN_FROM = 4;
   const CLOUDY_HOUR_CHOICES = [1, 2, 3, 4];
   const SNOW_MULTIPLIER_CHOICES = [1, 2, 3, 4]; // hours = run * multiplier
 
@@ -228,12 +241,49 @@
   // apart under protanopia and deuteranopia, and each reads at 4.5:1 or
   // better as text on its page theme (checked in snowModel.test.mjs).
   // `scene` = on the measuring inset (always a dark-ish backdrop).
+  // 1A.4: five pieces need five colors. Sky and coral were added; no five
+  // colors stay pairwise apart under color-vision deficiency at 4.5:1
+  // contrast, so the order keeps NEIGHBOURING pieces apart (checked in
+  // the tests) and questions always name a piece by color AND number.
   const PIECE_COLORS = {
-    dark:  ['#6fe0d0', '#e86ce8', '#d4b04a'],
-    light: ['#2d766f', '#5b1f86', '#6b4a08'],
-    scene: ['#6fe0d0', '#f07ff0', '#e2bf55'],
+    dark:  ['#6fe0d0', '#e86ce8', '#d4b04a', '#a0c4ff', '#ff9b85'],
+    light: ['#2d766f', '#5b1f86', '#6b4a08', '#0b5c8c', '#a3262f'],
+    scene: ['#6fe0d0', '#f07ff0', '#e2bf55', '#a6c8ff', '#ff9e88'],
   };
+  const PIECE_COLOR_NAMES = ['teal', 'orchid', 'honey', 'sky', 'coral'];
   const pieceColorVar = i => `--piece-${(i % PIECE_COLORS.dark.length) + 1}`;
+  // Which line is colored in the difference panel (1A.4, Section 2.1): it
+  // must match the plot. Match the Forecast: the student's graph is ink,
+  // the story is colored. Match the Story: the student's STORY is colored,
+  // the given graph is ink. Draw: the drawing is ink, the story colored.
+  function panelColors(mode) {
+    return mode === 'story' ? { mine: 'piece', truth: 'ink' } : { mine: 'ink', truth: 'piece' };
+  }
+
+  // ── Graph windows sized to the data (1A.4, Section 4) ──
+  // Unit squares always; the visible window comes from the graphs shown:
+  // hours = the longest total, depth = the highest point + FIT_MARGIN,
+  // rounded up, at least FIT_MIN_DEPTH (and never past maxDepth). The
+  // label step (1, 2 or 3) keeps each axis at FIT_MAX_LABELS or fewer.
+  const FIT_MARGIN = 1, FIT_MIN_DEPTH = 6, FIT_MAX_LABELS = 8;
+  function labelStepFor(hours, depth) {
+    for (const k of [1, 2, 3]) if (Math.floor(hours / k) + 1 <= FIT_MAX_LABELS && Math.floor(depth / k) + 1 <= FIT_MAX_LABELS) return k;
+    return 3;
+  }
+  function fitWindowFor(forecasts, maxDepth, opts) {
+    opts = opts || {};
+    let hours = 0, peak = 0;
+    for (const f of forecasts) {
+      hours = Math.max(hours, forecastTotalHours(f));
+      for (const p of forecastPoints(f)) peak = Math.max(peak, p.d);
+    }
+    hours = Math.max(1, Math.ceil(hours));
+    let depth = opts.fullDepth ? maxDepth : Math.max(FIT_MIN_DEPTH, Math.ceil(peak + FIT_MARGIN));
+    depth = Math.min(maxDepth, depth);
+    return { hours, depth, labelEvery: labelStepFor(hours, depth) };
+  }
+  // Labels on one axis of a fitted window: multiples of the step.
+  function windowLabels(max, step) { const out = []; for (let v = 0; v <= max; v += step) out.push(v); return out; }
 
   // ── Fractions (hover pins, rates): never decimals ──
   function gcd(a, b) { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; }
@@ -383,7 +433,7 @@
   // Level N = forecasts with N weather pieces. Moving up takes
   // LEVEL_UP_STREAK first-try-correct rounds in a row at the current level.
   // A wrong first pick resets that count but never drops a level.
-  const MAX_LEVEL = MAX_SEGMENTS;
+  const MAX_LEVEL = 4; // 1A.4: four levels (2, 3, 4, 5 pieces) = LEVEL_PIECES.length - 1
   const LEVEL_UP_STREAK = 3;
   const MEDAL_THRESHOLDS = [[10, 'gold'], [5, 'silver'], [3, 'bronze']];
   const MEDAL_RANK = { none: 0, bronze: 1, silver: 2, gold: 3 };
@@ -530,21 +580,23 @@
     // inset's is also the Match overlay's and the link line's.
     // The top-level groundY / pxPerInch / yForDepth are the inset's (the
     // reading stake), so older callers keep working.
-    function sceneLayout(width, height) {
+    // opts.ovHours = hours of the Match overlay to fit (0 / none = slim strip).
+    function sceneLayout(width, height, opts) {
+      const ovHours = Math.max(0, (opts && opts.ovHours) || 0);
       const skyBottom = height * SCENE_BANDS.sky;
       const fgTop = height * (SCENE_BANDS.sky + SCENE_BANDS.background); // the horizon
       // Inset: stake numbers | stake | MAX_HOURS columns of one inch each.
       const natural = INSET_PAD.top + MAX_DEPTH * INSET_PX_PER_INCH + INSET_PAD.bottom;
       const k = Math.min(1, (height * INSET_MAX_H_SHARE) / natural);
       const px = INSET_PX_PER_INCH * k;
-      const iw = INSET_PAD.left + INSET_STAKE_W + MAX_HOURS * px + INSET_PAD.right;
+      const iw = Math.max(INSET_SLIM_W, INSET_PAD.left + INSET_STAKE_W + ovHours * px + INSET_PAD.right);
       const ih = INSET_PAD.top + MAX_DEPTH * px + INSET_PAD.bottom;
       const ix = INSET_MARGIN, iy = height - ih - INSET_MARGIN;
       const groundY = iy + ih - INSET_PAD.bottom;
       const stakeX = ix + INSET_PAD.left + INSET_STAKE_W / 2;
       const inset = {
         x: ix, y: iy, w: iw, h: ih, pxPerInch: px, groundY, stakeX,
-        ovX0: stakeX + INSET_STAKE_W / 2, ovW: MAX_HOURS * px,
+        ovX0: stakeX + INSET_STAKE_W / 2, ovW: ovHours * px, slim: !ovHours,
         yForDepth: d => groundY - d * px,
       };
       // Small stake in the grass, right of the inset.
@@ -594,6 +646,7 @@
       rng = rng || makeRng(Date.now() ^ (Math.random() * 1e9));
       opts = opts || {};
       const numSegments = opts.numSegments || randInt(rng, 1, MAX_SEGMENTS);
+      const shortRuns = numSegments >= SHORT_RUN_FROM;
       // About PEAK_TARGET_SHARE of rounds must reach the peak target, so
       // graphs use the taller scale. Applies at Levels 2-3, and to a
       // Level 1 round that is a single snowing piece (Karl, 11/26).
@@ -608,7 +661,8 @@
         let hoursLeft = MAX_HOURS;
         let ok = true;
         for (let i = 0; i < numSegments; i++) {
-          const seg = buildOneSegment(rng, depth, hoursLeft, segments[i - 1]);
+          // Leave at least an hour for every piece still to come.
+          const seg = buildOneSegment(rng, depth, hoursLeft - (numSegments - 1 - i), segments[i - 1], shortRuns);
           if (!seg) { ok = false; break; }
           segments.push(seg);
           depth += segmentDelta(seg);
@@ -624,7 +678,8 @@
       throw new Error('generateForecast: could not build a valid forecast after 400 attempts — constraints may be too tight for numSegments=' + numSegments);
     }
 
-    function buildOneSegment(rng, depth, hoursLeft, prevSeg) {
+    function buildOneSegment(rng, depth, hoursLeft, prevSeg, shortRuns) {
+      if (hoursLeft < 1) return null;
       const choices = ['snow', 'cloudy', 'sun'].filter(w => w !== 'sun' || depth > 0);
       for (let tries = 0; tries < 30; tries++) {
         const weather = pick(rng, choices);
@@ -638,7 +693,8 @@
         }
 
         if (weather === 'snow') {
-          const [rise, run] = pick(rng, SNOW_RATES);
+          const pool = shortRuns && rng() < SHORT_RUN_SHARE ? SNOW_RATES.filter(([, u]) => u <= 2) : SNOW_RATES;
+          const [rise, run] = pick(rng, pool);
           const maxK = Math.floor(hoursLeft / run);
           const options = SNOW_MULTIPLIER_CHOICES.filter(k => k <= maxK && (depth + rise * k) <= MAX_DEPTH);
           if (!options.length) continue;
@@ -1121,8 +1177,10 @@
       // scale
       MAX_DEPTH, MAX_HOURS, MAX_TOTAL_HOURS: MAX_HOURS /* old name */, START_DEPTH_MAX,
       LABEL_EVERY, PEAK_TARGET, PEAK_TARGET_SHARE, SCENE_BANDS, GROUND_STRIP,
-      MINI_PX_PER_INCH, INSET_PX_PER_INCH, sceneHills,
-      SNOW_RATES, MELT_RATES, MAX_SEGMENTS, MAX_LEVEL, LEVEL_UP_STREAK,
+      MINI_PX_PER_INCH, INSET_PX_PER_INCH, INSET_SLIM_W, sceneHills,
+      SNOW_RATES, MELT_RATES, MAX_SEGMENTS, MAX_PIECES, MAX_LEVEL, LEVEL_UP_STREAK, LEVEL_PIECES, piecesForLevel,
+      SHORT_RUN_SHARE, SHORT_RUN_FROM, PIECE_COLOR_NAMES, panelColors,
+      fitWindow: (forecasts, opts) => fitWindowFor(forecasts, MAX_DEPTH, opts), windowLabels, FIT_MARGIN, FIT_MIN_DEPTH, FIT_MAX_LABELS,
       // forecasts
       makeRng, rateLabel, segmentDelta, segmentRate, forecastPoints, forecastTotalHours, peakOf,
       forecastStory, weatherAt, depthAt, axisLabels, sceneLayout,
