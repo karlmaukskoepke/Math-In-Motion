@@ -220,6 +220,12 @@
       will-change: transform, clip-path;
     }
 
+    /* Return visits skip the intro and add .revealed. These rules must come
+       after .hero-word.motion / .math (same specificity), or their starting
+       clip-path keeps the words hidden. */
+    .hero-word.motion.revealed,
+    .hero-word.math.revealed { opacity: 1; clip-path: inset(0 0 0 0); }
+
     .hero-word.math:hover {
       animation: electric-flicker 0.7s linear infinite;
     }
