@@ -795,7 +795,15 @@ const NEG_TIME_MIN    = -3;               // how far back the toggle reveals
 // Marker size (cm) now comes from MarkerCal.sizeFor(markerId): 20 cm printed
 // by default, 14 cm screen markers, or a calibrated size. See markerCal.js.
 const BALL_DIAM   = tracking ? (tracking.ballDiam || 15.2) : 15.2; // cm
-let   focalLength = 863;
+let   focalLength = 863;   // ball mode only (unchanged; tuned separately)
+// ArUco camera model, fitted to tape-measure tests on the class Chromebook
+// (printed marker at 3 ft and 10 ft, Acer screen marker at 2.5 ft):
+// focal length ~912 px and the detector over-measures the marker's width by
+// ~7 px (edge blur makes the black square look slightly bigger, which matters
+// most far away where the marker is only ~60 px wide). Both are stored per
+// pixel of video width, so they scale if the camera delivers another size.
+const ARUCO_FOCAL_PER_W = 912 / 1280;
+const ARUCO_EDGE_PX_PER_W = 7 / 1280;
 // NOTE: distance is stored/plotted in whatever unit is currently selected
 // (converted at record time, not display time) — toggling mid-session
 // rescales the axis and retroactively converts already-plotted points.
@@ -1541,8 +1549,9 @@ function processVideo() {
     dc.forEach(c=>{ctx.beginPath();ctx.arc(c.x,c.y,6,0,Math.PI*2);ctx.fill();});
     const widthPx=Math.hypot(corners[0].x-corners[1].x,corners[0].y-corners[1].y);
     lastKnownPxW=widthPx;
-    MarkerCal.observe(markers[0].id, widthPx);
-    const distCm=smooth((MarkerCal.sizeFor(markers[0].id)*focalLength)/widthPx);
+    const arucoW=Math.max(1, widthPx - ARUCO_EDGE_PX_PER_W*vw); // undo edge-blur bias
+    MarkerCal.observe(markers[0].id, arucoW);
+    const distCm=smooth((MarkerCal.sizeFor(markers[0].id)*ARUCO_FOCAL_PER_W*vw)/arucoW);
     const distFt=distCm/30.48;
     const distDisplay = Units.convert(distFt, 'ft', currentUnit);
     distBadge.innerText=distDisplay.toFixed(Units.PLACES[currentUnit])+' '+currentUnit;
@@ -1920,7 +1929,7 @@ clearBtn.onclick=()=>{
 </script>
 <script>
   // "?" menu: Help + (ArUco mode only) marker size & calibration.
-  MarkerCal.mount({ enabled: arucoMode, getFocal: () => focalLength, getUnit: () => currentUnit });
+  MarkerCal.mount({ enabled: arucoMode, getFocal: () => ARUCO_FOCAL_PER_W*(video.videoWidth||1280), getUnit: () => currentUnit });
 </script>
 </body>
 </html>
