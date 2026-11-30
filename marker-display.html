@@ -17,7 +17,9 @@
 
     html, body {
       height: 100%;
-      background: #000;
+      /* White, not black: ArUco detection needs a light "quiet zone" around
+         the marker's black border to find its edges. */
+      background: #fff;
       overflow: hidden;
     }
 
@@ -70,9 +72,9 @@
       left: 50%;
       transform: translateX(-50%);
       font-family: 'Space Mono', monospace;
-      font-size: 0.7rem;
+      font-size: 1rem;
       letter-spacing: 1px;
-      color: var(--muted);
+      color: #333;
       text-align: center;
     }
   </style>

@@ -11,6 +11,7 @@
   <script src="motionTracker.js"></script>
   <script src="faceTracker.js"></script>
   <script src="units.js"></script>
+  <script src="markerCal.js"></script>
   <script src="emailCapture.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
   <style>
@@ -791,7 +792,8 @@ const GO_DELAY        = PRE_DELAY + COUNTDOWN_LEN; // 3.5s — Start press to "G
 // by the "Duration" header toggle (5s/8s/10s), not fixed constants.
 let recordingDuration = 5;
 const NEG_TIME_MIN    = -3;               // how far back the toggle reveals
-const MARKER_SIZE = 14.0;  // cm — printable ArUco PDF
+// Marker size (cm) now comes from MarkerCal.sizeFor(markerId): 20 cm printed
+// by default, 14 cm screen markers, or a calibrated size. See markerCal.js.
 const BALL_DIAM   = tracking ? (tracking.ballDiam || 15.2) : 15.2; // cm
 let   focalLength = 863;
 // NOTE: distance is stored/plotted in whatever unit is currently selected
@@ -1539,7 +1541,8 @@ function processVideo() {
     dc.forEach(c=>{ctx.beginPath();ctx.arc(c.x,c.y,6,0,Math.PI*2);ctx.fill();});
     const widthPx=Math.hypot(corners[0].x-corners[1].x,corners[0].y-corners[1].y);
     lastKnownPxW=widthPx;
-    const distCm=smooth((MARKER_SIZE*focalLength)/widthPx);
+    MarkerCal.observe(markers[0].id, widthPx);
+    const distCm=smooth((MarkerCal.sizeFor(markers[0].id)*focalLength)/widthPx);
     const distFt=distCm/30.48;
     const distDisplay = Units.convert(distFt, 'ft', currentUnit);
     distBadge.innerText=distDisplay.toFixed(Units.PLACES[currentUnit])+' '+currentUnit;
@@ -1914,6 +1917,10 @@ clearBtn.onclick=()=>{
   hint.querySelector('button').addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); dismiss(); });
   setTimeout(dismiss, 8000);
 })();
+</script>
+<script>
+  // "?" menu: Help + (ArUco mode only) marker size & calibration.
+  MarkerCal.mount({ enabled: arucoMode, getFocal: () => focalLength, getUnit: () => currentUnit });
 </script>
 </body>
 </html>
